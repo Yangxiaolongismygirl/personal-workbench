@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>番茄专注钟 · 示例模块</title>
+<style>
+:root {
+  --bg: #f5f4fa; --panel: #ffffff; --panel2: #f8f6fd; --panel3: #f0edf8;
+  --line: #e5e1ef; --text: #2a2340; --dim: #655c7a; --dim2: #8a819c;
+  --pink2: #f0397f; --violet: #6a4ae8; --grad: linear-gradient(135deg, #f0397f, #6a4ae8);
+  --ok: #159464; --shadow: 0 8px 26px rgba(72, 52, 120, .10);
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  min-height: 100vh; padding: 28px 24px;
+  background: radial-gradient(800px 420px at 15% -10%, rgba(168,135,255,.13), transparent 60%), var(--bg);
+  color: var(--text);
+  font-family: "HarmonyOS Sans SC","PingFang SC","Microsoft YaHei UI",system-ui,sans-serif;
+}
+.wrap { max-width: 780px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; }
+.card {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 16px;
+  padding: 24px; box-shadow: var(--shadow);
+}
+.head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.head h1 { font-size: 20px; font-weight: 900; }
+.head p { font-size: 12.5px; color: var(--dim); margin-top: 3px; }
+.pill {
+  font-size: 11.5px; font-weight: 700; padding: 4px 11px; border-radius: 999px;
+  background: rgba(106,74,232,.10); color: var(--violet);
+}
+.timer-box { text-align: center; padding: 18px 0 8px; }
+.digits {
+  font-size: 64px; font-weight: 900; letter-spacing: 2px; font-variant-numeric: tabular-nums;
+  background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.modes { display: flex; justify-content: center; gap: 8px; margin: 14px 0 20px; flex-wrap: wrap; }
+.m-btn {
+  padding: 7px 14px; border-radius: 10px; border: 1px solid var(--line);
+  background: var(--panel2); color: var(--dim); font-size: 12.5px; font-weight: 700; cursor: pointer;
+}
+.m-btn.on { background: rgba(106,74,232,.11); border-color: rgba(240,57,127,.45); color: var(--violet); }
+.acts { display: flex; justify-content: center; gap: 10px; }
+.btn {
+  padding: 10px 22px; border-radius: 10px; border: 1px solid var(--line);
+  background: var(--panel3); color: var(--text); font-size: 13.5px; font-weight: 700; cursor: pointer;
+}
+.btn.primary {
+  background: var(--grad); border-color: transparent; color: #fff;
+  box-shadow: 0 6px 18px rgba(240,57,127,.24);
+}
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.stat {
+  background: var(--panel2); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px;
+}
+.stat .k { font-size: 12px; color: var(--dim2); font-weight: 600; }
+.stat .v { font-size: 24px; font-weight: 900; margin-top: 4px; color: var(--text); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card">
+    <div class="head">
+      <div>
+        <h1>番茄专注钟</h1>
+        <p>放在 <code>modules/demo-pomodoro/</code> 即可自动识别加载 · 本地与云端通用</p>
+      </div>
+      <span class="pill">Static Module 示例</span>
+    </div>
+    <div class="timer-box">
+      <div class="digits" id="digits">25:00</div>
+      <div class="modes" id="modes">
+        <button class="m-btn on" data-min="25">深度专注 25m</button>
+        <button class="m-btn" data-min="45">长程攻坚 45m</button>
+        <button class="m-btn" data-min="5">短休 5m</button>
+      </div>
+      <div class="acts">
+        <button class="btn primary" id="toggleBtn">开始专注</button>
+        <button class="btn" id="resetBtn">重置</button>
+      </div>
+    </div>
+  </div>
+  <div class="stats">
+    <div class="stat"><div class="k">今日已完成</div><div class="v" id="doneCount">2 轮</div></div>
+    <div class="stat"><div class="k">累计专注时长</div><div class="v" id="totalMin">50 分钟</div></div>
+    <div class="stat"><div class="k">运行模式</div><div class="v" style="font-size:15px;color:var(--ok);margin-top:10px">纯前端零配置自动发现</div></div>
+  </div>
+</div>
+<script>
+(function () {
+  var totalSec = 25 * 60, leftSec = totalSec, timer = null, done = 2, mins = 50;
+  var digits = document.getElementById('digits');
+  var toggleBtn = document.getElementById('toggleBtn');
+  function render() {
+    var m = String(Math.floor(leftSec / 60)).padStart(2, '0');
+    var s = String(leftSec % 60).padStart(2, '0');
+    digits.textContent = m + ':' + s;
+  }
+  function stop() {
+    clearInterval(timer); timer = null;
+    toggleBtn.textContent = '开始专注';
+  }
+  toggleBtn.onclick = function () {
+    if (timer) { stop(); return; }
+    toggleBtn.textContent = '暂停';
+    timer = setInterval(function () {
+      if (leftSec > 0) { leftSec--; render(); }
+      else {
+        stop(); done++; mins += Math.round(totalSec / 60);
+        document.getElementById('doneCount').textContent = done + ' 轮';
+        document.getElementById('totalMin').textContent = mins + ' 分钟';
+      }
+    }, 1000);
+  };
+  document.getElementById('resetBtn').onclick = function () { stop(); leftSec = totalSec; render(); };
+  document.getElementById('modes').onclick = function (e) {
+    var b = e.target.closest('button[data-min]'); if (!b) return;
+    document.querySelectorAll('#modes .m-btn').forEach(function (x) { x.classList.remove('on'); });
+    b.classList.add('on');
+    stop();
+    totalSec = parseInt(b.dataset.min, 10) * 60;
+    leftSec = totalSec;
+    render();
+  };
+})();
+</script>
+</body>
+</html>

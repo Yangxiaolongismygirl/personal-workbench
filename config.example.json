@@ -1,0 +1,11 @@
+{
+  "cloud_url": "https://your-cloud-server.example.com",
+  "sharecode": "",
+  "host": "127.0.0.1",
+  "local_port": 8099,
+  "proxy_port": 8088,
+  "proxy_timeout": 12,
+  "tunnel_enabled": true,
+  "tunnel_token": "REPLACE_WITH_RANDOM_TUNNEL_TOKEN",
+  "deploy_token": "REPLACE_WITH_RANDOM_DEPLOY_TOKEN"
+}

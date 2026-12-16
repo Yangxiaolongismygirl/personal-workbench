@@ -1,0 +1,226 @@
+# Personal Workbench（个人工作台）
+
+轻量级**个人工作台主干**，集成了概览与三视图待办看板、三道防丢数据闸跨端同步、HTTP 反向隧道以及模块化子工作台宿主。全部前后端代码基于 Python 3.10+ 标准库与原生 HTML/CSS/JS 构建，零第三方依赖、无需打包构建步骤；本仓库仅包含工作台核心主干及一个静态示例模块（番茄专注钟），私有外接子工作台可通过本地扩展目录或配置文件自行挂载。
+
+<img src="docs/images/hero-board.png" width="760" alt="个人工作台四列看板主界面">
+
+> 版本：V0.1 ｜ 运行环境：Windows 10 / 11（本地服务，兼容 Linux / macOS 直接运行 Python），跨端浏览器访问；仅依赖 Python 3.10+ 标准库，无第三方包，无需 Node 构建。
+
+---
+
+## 背景与设计取舍
+
+把多个分散的本地效率工具与日常任务整合到一个入口时，常见做法往往面临两难：要么强绑定 Node/Vite 构建链路导致随手改一处都要重编，要么只是硬编码拼接页面导致隐私脚本和公共框架混杂、多端同步覆盖丢数据。本项目主干按“**单壳宿主 + 双模式同步 + 零依赖扩展**”做了明确取舍：
+
+| 维度 | 传统多仓库前端方案 | 本项目主干取舍 |
+| --- | --- | --- |
+| 运行与构建依赖 | 需安装 npm 包并经打包构建 | **仅依赖 Python 标准库与单文件前端**，改完刷新即生效 |
+| 子工具集成方式 | 代码硬耦合或逐个重做页面 | **Keep-Alive `iframe` 宿主 + 同源反代**，既有工具免改源码直接挂载 |
+| 多端状态同步安全 | 后写覆盖先写，冷启动易清空云端 | **服务端三道防丢数据闸 + 前端首拉只读闸 + 40 代自动快照** |
+| 隐私与私有工具隔离 | 私有配置与公共源码容易混传 | **外部独立服务与凭据全部通过 `*.local.json` 隔离**，不进公共仓库 |
+
+同步与宿主分层职责如下：
+
+| 组件 | 职责 | 关键文件 |
+| --- | --- | --- |
+| 前端主壳 | 概览、三视图待办看板、Keep-Alive 模块舞台、主题切换与导入导出 | [`src/工作台.html`](src/工作台.html) |
+| 前端同步桥 | 首拉只读闸、本地变更节流推送、冲突判定与手动确认弹窗 | [`src/_sync.js`](src/_sync.js) |
+| 本地双模式引擎 | `local`（8099 本地隔离）/ `proxy`（8088 云端代理 + 反代 + 隧道客户端 + 一键发布） | [`local_server.py`](local_server.py) |
+| 云端数据与中继服务 | 唯一真相源 `state.json`、三道防丢闸、40 代快照回滚、反向隧道中继与前端热更新 | [`cloud/server.py`](cloud/server.py) |
+| 模块扩展宿主 | 自动发现 `modules/*` 静态模块，以及反代挂载 `modules.local.json` 本地服务 | [`docs/MODULE_SPEC.md`](docs/MODULE_SPEC.md) |
+
+<img src="docs/images/sync-architecture.png" width="760" alt="本地双模式、云端三道防丢闸与模块化宿主架构图">
+
+---
+
+## 功能
+
+### 概览与三视图待办看板
+
+工作台核心围绕同一份卡片数据进行三视角切换，支持跨栏拖拽流转、右侧抽屉详情编辑、个人事项绿色高亮与每日重复任务：
+
+<img src="docs/images/week-view.png" width="720" alt="本周跨天待办视图">
+
+| 视图 / 功能 | 说明与落点规则 |
+| --- | --- |
+| **概览 (`dash`)** | 汇总今日聚焦、各状态分布、进度与快捷入口 |
+| **待办 · 全部** | 按 `未开始` / `进行中` / `已暂停` / `已完成` 四列管理全量卡片，支持列内排序与批量移动 |
+| **待办 · 本周** | 按 `未开始` 与 `周一` ～ `周五` 分栏排期，支持多日跨天卡片、周末与每周推进 |
+| **待办 · 今日** | 按 `未安排` / `上午` / `下午` / `晚上` / `下班后` 时段精细调度；支持 `每天` 重复与个人事项标识 |
+| **导入导出与快捷操作** | 支持全量 JSON 备份导出/导入、`clearCards` 二次确认清空，以及快捷键操作 |
+
+常用快捷键：`N` 新建卡片（看板视图下）、`/` 聚焦顶部搜索框、`Esc` 依次关闭模块弹窗 / 右键菜单 / 编辑抽屉。
+
+### 跨端同步与三道防丢数据闸
+
+普通跨端同步最怕两类事故：**新打开一台空白设备把云端清空**，或者**休眠唤醒的旧标签页覆盖最新数据**。[`cloud/server.py`](cloud/server.py) 与本地 `local` 模式共同实现了一致的防丢闸机制（除强制 `force` 显式确认外全部拦截）：
+
+| 防线 | 触发条件 | 服务端响应 / 行为 |
+| --- | --- | --- |
+| **前端首拉只读闸** | 新标签页或未完成云端首次 `GET /api/state` 同步前 | 在 [`src/_sync.js`](src/_sync.js) 中锁定本地自动 `push`，防止空白 `localStorage` 误推云端 |
+| **闸一：乐观锁版本冲突拦截** | 提交的 `baseRev` 或 `baseHash` 与服务端当前版本不一致 | 返回 `409` (`error: "stale"`) 与云端当前快照，提示冲突并交由用户选择拉取或强推 |
+| **闸二：防清空保护** | 云端当前卡片数 `> 0`，本次推送卡片数为 `0` 且未带 `clearIntent` | 返回 `409` (`guard: "empty"`) 直接拒收，阻止误清空 |
+| **闸三：防断崖式骤降保护** | 云端卡片数 `>= 5`，本次减少 `>= 5` 张且缩水比例 `>= 40%` | 返回 `409` (`guard: "shrink"`) 拦截异常批量丢失 |
+
+每次有效写入前，服务端都会原子写入快照到 `backup/auto/`（本地隔离模式为 `dev_data/backup/auto/`），默认滚动保留 **40 代**历史记录，可随时通过 `/api/backups` 查看并在异常时调用 `/api/restore` 回滚。
+
+### 模块化子工作台宿主
+
+主界面侧边栏的「工具」区内置一套通用的模块宿主协议，点击即可在主舞台切换，每个模块使用独立且保活（Keep-Alive）的 `iframe` 容器：
+
+<img src="docs/images/modular-plugin.png" width="720" alt="模块化宿主内嵌番茄专注钟示例">
+
+- 顶部模块工具栏实时显示子服务在线状态，并提供 **刷新**、**新窗口打开** 以及在离线可拉起时一键 **启动本地服务**。
+- 仓库内附带一个纯前端静态示例模块 [`modules/demo-pomodoro`](modules/demo-pomodoro/index.html)（番茄专注钟，支持 25m / 45m / 5m 切换、倒计时进度与本地完成统计），用于演示自动发现与统一紫粉系界面风格。
+
+两种扩展接入模式对比：
+
+| 模式 (`type`) | 发现与配置位置 | 代理与同步机制 | 适用场景 |
+| --- | --- | --- | --- |
+| `static-app` | `modules/<id>/module.json` + `index.html` | 本地与云端均自动扫描挂载，随 `--deploy-cloud` 一并同步到云端 | 计算器、表单配置器、番茄钟等纯前端小工具 |
+| `local-service` | 登记到根目录 `modules.local.json` | 经 `/m/<id>/*` 同源反代（自动改写子页绝对路径、支持 `injectTheme` 注入统一主题），外网通过云端反向隧道穿透 | 依赖本机磁盘、数据库或桌面环境的 Python / Node / Go 独立工具 |
+
+### 界面主题、快捷入口与运维脚本
+
+- 统一采用浅紫/粉紫渐变与高对比度卡片排版，右上角支持一键切换浅色/深色模式。
+- 侧边栏支持折叠收起；左下角头像点击即可更换，仅保存在浏览器本地 `localStorage` 中，不会上传云端。
+- 自带三维四芒星应用图标 [`工作台图标.ico`](工作台图标.ico) 与网页图标 [`src/favicon.ico`](src/favicon.ico)，搭配 [`启动本地工作台(无黑框).vbs`](启动本地工作台(无黑框).vbs) 可创建无控制台窗口的常驻桌面快捷方式。
+- 提供 [`一键备份云端数据.bat`](一键备份云端数据.bat)（拉取云端 `state.json` 归档至 `cloud_backups/`）与 [`发布前端到云端.bat`](发布前端到云端.bat)（Base64 校验发布前端资源，绝不覆盖云端数据）。
+
+---
+
+## 安装与使用
+
+### 运行前置条件
+
+| 使用方式 | 必需环境 | 说明 |
+| --- | --- | --- |
+| **本地隔离体验 / 本地服务** | Python 3.10+ | Windows / macOS / Linux 均可直接运行，无需安装第三方 pip 包 |
+| **跨端同步与反向隧道** | 一台可访问的 Python 主机 | 运行 [`cloud/server.py`](cloud/server.py)，可部署在云服务器或内网持久化容器 |
+| **Windows 快捷启动脚本** | Windows 10 / 11 | 仓库根目录提供开箱即用的 `.bat` 与 `.vbs` 脚本（其他系统用命令行直接运行 `.py`） |
+
+### 1. 本地隔离模式（推荐首次体验）
+
+双击 [`启动本地开发(隔离数据).bat`](启动本地开发(隔离数据).bat)，或在命令行运行：
+
+```bash
+python local_server.py --mode local --port 8099 --open
+```
+
+访问 `http://127.0.0.1:8099/` 即可使用全套看板与示例模块。所有数据仅保存在根目录 `dev_data/state.json`，完全不连接云端，可放心调试或重置。
+
+### 2. 部署云端数据与中继服务
+
+详细步骤见 [`cloud/部署说明.md`](cloud/部署说明.md)，核心只需三步：
+
+1. 将 [`cloud/server.py`](cloud/server.py)、[`src/工作台.html`](src/工作台.html)、[`src/_sync.js`](src/_sync.js)、图标及可选的 `modules/` 放入服务器目录。
+2. 复制 [`cloud/cloud_tokens.example.json`](cloud/cloud_tokens.example.json) 为 `cloud/cloud_tokens.json`，填入随机生成的 `tunnel_token` 与 `deploy_token`（也可通过环境变量 `WB_TUNNEL_TOKEN` / `WB_DEPLOY_TOKEN` 注入）。
+3. 启动服务并通过健康检查验证：
+
+```bash
+PORT=3000 python3 server.py
+curl -s http://127.0.0.1:3000/api/health
+```
+
+### 3. 本地代理直连云端与常驻后台
+
+1. 复制根目录 [`config.example.json`](config.example.json) 为 `config.local.json`。
+2. 填入 `cloud_url`、以及与云端一致的 `tunnel_token`、`deploy_token`。
+3. 双击 [`启动本地工作台(直连云端).bat`](启动本地工作台(直连云端).bat)（默认监听 `http://127.0.0.1:8088/`）或 [`启动本地工作台(无黑框).vbs`](启动本地工作台(无黑框).vbs) 在后台静默启动：
+
+```bash
+python local_server.py --mode proxy --port 8088 --open
+```
+
+### 4. 日常发布、备份与停止
+
+- **热更新云端前端**：双击 [`发布前端到云端.bat`](发布前端到云端.bat) 或执行 `python local_server.py --deploy-cloud`（自动先备份云端 `state.json`，再经 `X-Deploy-Token` 更新前端与静态模块）。
+- **备份云端状态**：双击 [`一键备份云端数据.bat`](一键备份云端数据.bat) 或执行 `python local_server.py --backup-cloud`。
+- **停止后台服务**：双击 [`停止本地工作台.bat`](停止本地工作台.bat) 或执行 `python local_server.py --stop`。
+
+---
+
+## 扩展接入指南
+
+> 本仓库仅发布核心主干及一个静态番茄钟示例；私有或业务相关的外接工作台请放置在本地独立目录，并通过 `.gitignore` 忽略的 `modules.local.json` 挂载，避免将私有逻辑带入公共仓库。
+
+**接入纯前端静态模块**：在 `modules/<模块id>/` 下创建 `module.json` 与 `index.html`，刷新工作台即可在侧边栏看到：
+
+```json
+{
+  "name": "我的静态工具",
+  "subtitle": "零配置自动发现",
+  "icon": "grid"
+}
+```
+
+**接入本地独立服务**：复制 [`modules.example.json`](modules.example.json) 为 `modules.local.json` 并配置目标地址与安全策略：
+
+```json
+{
+  "modules": [
+    {
+      "id": "my-local-tool",
+      "name": "示例本地服务模块",
+      "subtitle": "本地独立后端服务 · 代理挂载",
+      "icon": "grid",
+      "type": "local-service",
+      "target": "http://127.0.0.1:9000",
+      "healthPath": "/api/health",
+      "autoStart": false,
+      "injectTheme": true,
+      "enabled": true,
+      "remotePolicy": "full",
+      "remoteBlockPaths": ["/api/exit"]
+    }
+  ]
+}
+```
+
+完整 CSS 变量与代理路径改写细节请查阅 [`docs/MODULE_SPEC.md`](docs/MODULE_SPEC.md) 与 [`modules/README.md`](modules/README.md)。
+
+---
+
+## 故障排查
+
+| 现象 | 处理 |
+| --- | --- |
+| 启动提示端口 `8088` 或 `8099` 被占用 | 先运行 [`停止本地工作台.bat`](停止本地工作台.bat)（或 `--stop`），或通过 `--port` 指定空闲端口 |
+| 页面右上角显示「离线」或无法拉取状态 | 检查 `config.local.json` 中 `cloud_url` 是否可达；仅本地使用请改用 `--mode local` |
+| 推送时弹出 `409`（版本过期 / 防丢闸拦截） | 确认是否为另一端已更新或误删卡片；优先点击拉取云端合并，确定覆盖再使用强推或回滚 `/api/backups` |
+| 子模块在宿主 `iframe` 中接口 404 | 确认子页面使用相对路径或通过 `/m/<id>/` 访问；`local-service` 会自动改写常见 `/api/` 绝对路径 |
+| 执行 `--deploy-cloud` 返回 `403` | 核对本机 `config.local.json` 的 `deploy_token` 与云端 `cloud/cloud_tokens.json`（或环境变量 `WB_DEPLOY_TOKEN`）是否一致 |
+| 使用 `.vbs` 无黑框启动后没有弹出界面 | 查看根目录 `logs/` 下的运行日志确认错误原因，或先用 `--mode proxy` 带控制台启动一次排查 |
+
+---
+
+## 已知限制
+
+1. 鉴权模型面向个人单用户场景：云端通过随机口令（`tunnel_token` / `deploy_token`）区分控制面权限，暂未实现多租户账号与 RBAC 细粒度权限隔离。
+2. `local-service` 类型的外接子工作台依赖主力 PC 开机并保持 `local_server.py --mode proxy` 在线；主机关机时手机端仅可访问待办看板及 `static-app` 纯前端模块。
+3. 多端并发修改采用“乐观锁 + 防丢闸”策略而非字段级 CRDT 自动合并；极端并发下需手动选择拉取最新或覆盖，依赖 40 代快照兜底。
+4. 快捷启动批处理（`.bat` / `.vbs`）针对 Windows 环境编写；Linux 与 macOS 用户请直接通过命令行调用 `python3 local_server.py`。
+
+---
+
+## 隐私与数据
+
+- **零遥测、零外联上报**：除用户自行配置的 `cloud_url` 外，本地服务与前端页面不向任何第三方域名发起请求。
+- **本地优先与凭据隔离**：待办数据保存在本地 `dev_data/state.json` 或由用户自主部署的云端 `state.json`；自定义头像仅存放在当前浏览器的 `localStorage` 中。
+- **仓库清洁边界**：`.gitignore` 已默认排除 `config.local.json`、`modules.local.json`、`cloud/cloud_tokens.json`、`dev_data/`、`cloud_backups/`、`logs/` 与 `backup/`。
+
+---
+
+## 免责声明
+
+本项目按“现状（AS-IS）”提供，不对跨公网部署时的网络安全配置或个人数据损毁承担直接或间接责任；正式同步重要日程前，建议定期通过 `--backup-cloud` 或导出 JSON 留存本地副本。
+
+---
+
+## 许可证
+
+基于 [MIT](LICENSE) 许可证开源。
+
+---
+
+<sub>English summary: Personal Workbench V0.1 is a zero-dependency personal productivity host built with Python standard library and vanilla HTML/CSS/JS, featuring a 3-view Kanban board, 3-gate data-loss-protected cross-device sync with 40 rolling snapshots, a reverse HTTP tunnel, and a Keep-Alive iframe host for modular static and local-service sub-workbenches.</sub>

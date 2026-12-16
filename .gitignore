@@ -1,0 +1,16 @@
+# 本机隐私配置与凭据（勿提交到版本库）
+config.local.json
+modules.local.json
+cloud/cloud_tokens.json
+
+# 运行时数据、自动快照与日志
+dev_data/
+cloud_backups/
+logs/
+state.json
+backup/
+tunnel_snapshot.json
+
+# Python 缓存
+__pycache__/
+*.pyc

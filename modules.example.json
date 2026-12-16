@@ -1,0 +1,21 @@
+{
+  "modules": [
+    {
+      "id": "my-local-tool",
+      "name": "示例本地服务模块",
+      "subtitle": "本地独立后端服务 · 代理挂载",
+      "icon": "grid",
+      "type": "local-service",
+      "target": "http://127.0.0.1:9000",
+      "healthPath": "/api/health",
+      "startCmd": "python",
+      "startArgs": ["server.py"],
+      "startCwd": "D:\\path\\to\\your-tool",
+      "autoStart": false,
+      "injectTheme": true,
+      "enabled": true,
+      "remotePolicy": "full",
+      "remoteBlockPaths": ["/api/exit"]
+    }
+  ]
+}
