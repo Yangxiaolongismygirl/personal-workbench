@@ -496,6 +496,108 @@ body.is-dragging, body.is-dragging *{cursor:grabbing !important}
 .day-pick button.on{border-color:rgba(240,57,127,.5);color:var(--violet);background:var(--grad-soft);font-weight:800}
 .day-pick .day-daily{flex:0 0 auto;padding:0 10px;margin-left:3px;border-style:dashed;border-color:var(--line2);color:var(--text3);font-size:12px}
 .day-pick .day-daily.on{border-style:solid;border-color:rgba(13,145,139,.5);color:var(--cyan);background:var(--cyan-soft)}
+.day-pick .day-standby{flex:0 0 auto;padding:0 9px;border-style:dashed;border-color:rgba(184,121,26,.42);color:var(--mid);font-size:12px}
+.day-pick .day-standby.on{border-style:solid;border-color:var(--mid);color:var(--mid);background:var(--mid-soft);font-weight:800}
+.chip.chip-standby{color:var(--mid);border-color:rgba(184,121,26,.38);background:var(--mid-soft);font-weight:700}
+.lane-standby{border-style:dashed !important;border-color:rgba(184,121,26,.42) !important}
+.lane-standby .lane-name{color:var(--mid)}
+
+/* 全局 AI 顶栏按钮 / 工具栏按钮 / AI 配置表单 / AI 分配预览 / 桌面组件设置 */
+.top-ai-btn{
+  height:32px;padding:0 11px;border-radius:999px;font-size:12px;font-weight:800;
+  border:1px solid rgba(106,74,232,.30);background:var(--grad-soft);color:var(--violet);
+  display:inline-flex;align-items:center;gap:5px;transition:.15s;cursor:pointer;white-space:nowrap;
+}
+.top-ai-btn:hover{border-color:transparent;background:var(--grad);color:#fff;box-shadow:0 4px 12px rgba(240,57,127,.22)}
+.tb-tool-btn{
+  height:33px;padding:0 12px;border-radius:10px;font-size:12.5px;font-weight:700;
+  border:1px solid var(--line);background:var(--card);color:var(--text2);
+  display:inline-flex;align-items:center;gap:6px;transition:.15s;cursor:pointer;white-space:nowrap;
+}
+.tb-tool-btn:hover{border-color:var(--violet);color:var(--violet);background:var(--accent-soft)}
+.tb-tool-btn.ai{border-color:rgba(106,74,232,.32);background:var(--grad-soft);color:var(--violet)}
+.tb-tool-btn.ai:hover{border-color:transparent;background:var(--grad);color:#fff}
+.tb-tool-btn .wg-dot{width:7px;height:7px;border-radius:50%;background:var(--line2);flex:none}
+.tb-tool-btn .wg-dot.on{background:var(--ok);box-shadow:0 0 0 3px var(--ok-soft)}
+
+.ai-cfg-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media(max-width:680px){.ai-cfg-grid{grid-template-columns:1fr}}
+.ai-cfg-field{display:flex;flex-direction:column;gap:5px}
+.ai-cfg-field.full{grid-column:1/-1}
+.ai-cfg-field label{font-size:12px;font-weight:700;color:var(--text2);display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.ai-cfg-field label small{font-weight:500;color:var(--text3)}
+.ai-cfg-field input[type="text"],
+.ai-cfg-field input[type="password"],
+.ai-cfg-field input[type="number"],
+.ai-cfg-field select{
+  height:35px;padding:0 10px;border-radius:9px;border:1px solid var(--line);
+  background:var(--field);color:var(--text);font-size:13px;outline:none;transition:.14s;width:100%;
+}
+.ai-cfg-field input:focus,.ai-cfg-field select:focus{border-color:rgba(240,57,127,.55);box-shadow:0 0 0 3px rgba(240,57,127,.12)}
+.ai-cfg-sw{
+  display:inline-flex;align-items:center;gap:7px;padding:7px 11px;border-radius:9px;
+  border:1px solid var(--line);background:var(--field);font-size:12px;font-weight:600;
+  color:var(--text2);cursor:pointer;user-select:none;
+}
+.ai-cfg-sw input{accent-color:var(--violet);width:15px;height:15px;cursor:pointer}
+.ai-pill{
+  font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;
+  border:1px solid var(--line2);background:var(--bg2);color:var(--text2);display:inline-flex;align-items:center;gap:4px;
+}
+.ai-pill.ok{color:var(--ok);border-color:rgba(21,148,100,.35);background:var(--ok-soft)}
+.ai-warn-box{
+  padding:11px 13px;border-radius:10px;border:1px solid rgba(217,67,83,.35);
+  background:var(--hi-soft);color:var(--hi);font-size:12.5px;line-height:1.55;
+}
+.ai-test-res{padding:10px 13px;border-radius:10px;font-size:12.5px;line-height:1.55;border:1px solid var(--line)}
+.ai-test-res.ok{background:var(--ok-soft);color:var(--ok);border-color:rgba(21,148,100,.35)}
+.ai-test-res.err{background:var(--hi-soft);color:var(--hi);border-color:rgba(217,67,83,.35)}
+
+.ais-sum{
+  padding:10px 13px;border-radius:10px;background:var(--grad-soft);border:1px solid rgba(106,74,232,.24);
+  font-size:12.5px;line-height:1.55;color:var(--text);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;
+}
+.ais-bars-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media(max-width:720px){.ais-bars-grid{grid-template-columns:1fr}}
+.ais-bar-card{background:var(--field);border:1px solid var(--line);border-radius:11px;padding:11px 13px}
+.ais-bar-card h4{margin:0 0 8px;font-size:12px;font-weight:800;color:var(--text2);display:flex;justify-content:space-between}
+.ais-bar-card h4 small{font-weight:600;color:var(--text3)}
+.ais-bar-row{display:flex;align-items:center;gap:8px;margin:5px 0;font-size:12px}
+.ais-bar-lbl{width:46px;flex:none;font-weight:700;color:var(--text2)}
+.ais-bar-track{flex:1;height:8px;border-radius:999px;background:var(--panel3);overflow:hidden;position:relative}
+.ais-bar-fill{height:100%;background:var(--grad);border-radius:999px;transition:width .18s ease}
+.ais-bar-num{width:42px;flex:none;text-align:right;font-variant-numeric:tabular-nums;color:var(--text2);font-weight:700}
+.ais-list{display:flex;flex-direction:column;gap:7px;max-height:330px;overflow:auto;padding-right:2px}
+.ais-row{
+  display:flex;align-items:center;gap:9px;padding:9px 11px;border-radius:10px;
+  border:1px solid var(--line);background:var(--bg2);flex-wrap:wrap;
+}
+.ais-row.off{opacity:.52}
+.ais-row input[type="checkbox"]{width:16px;height:16px;accent-color:var(--violet);cursor:pointer;flex:none}
+.ais-info{flex:1;min-width:190px}
+.ais-title{font-size:13px;font-weight:700;color:var(--text);line-height:1.35}
+.ais-sub{font-size:11.5px;color:var(--text3);margin-top:2px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.ais-ctl{display:flex;align-items:center;gap:7px;flex:none}
+.ais-ctl select{
+  padding:5px 8px;border-radius:8px;border:1px solid var(--line2);background:var(--card);
+  color:var(--text);font-size:12px;font-weight:700;cursor:pointer;
+}
+.ais-ctl select:disabled{opacity:.55;cursor:not-allowed}
+
+.wg-status-card{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;
+  padding:13px 15px;border-radius:12px;border:1px solid var(--line);background:var(--bg2);
+}
+.wg-swatches{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.wg-sw{width:28px;height:28px;border-radius:8px;border:1.5px solid var(--line2);cursor:pointer;transition:.13s}
+.wg-sw.on{outline:2.5px solid var(--violet);outline-offset:2px}
+.wg-preview{border-radius:12px;border:1px solid var(--line);padding:12px 14px;font-size:12.5px;transition:background .15s, opacity .15s, color .15s}
+.wg-preview .wp-t{font-weight:800;margin-bottom:4px}
+.wg-preview .wp-s{font-size:11.5px;opacity:.75}
+:root[data-theme="dark"] .ais-ctl select{background:#161321;border-color:#423a5c;color:#f0ecf9}
+:root[data-theme="dark"] .tb-tool-btn.ai{background:rgba(124,92,255,.20);border-color:rgba(167,139,250,.36);color:#dfd4ff}
+:root[data-theme="dark"] .ai-cfg-field input,
+:root[data-theme="dark"] .ai-cfg-field select{background:#161321;border-color:#423a5c;color:#f0ecf9}
 .slot-pick button{padding:0 4px;font-size:12px}
 .slot-pick button.on[data-s]{border-color:rgba(240,57,127,.5);color:var(--violet);background:var(--grad-soft);font-weight:800}
 kbd{
@@ -694,7 +796,7 @@ kbd{
         <span class="sb-foot-dot" id="sbFootDot"></span>
         <span class="sb-foot-detail" id="sbFootStatus">本地常驻 · 统一工作台</span>
       </div>
-      <div class="sb-foot-sub sb-foot-detail" id="sbFootSub">个人工作台 V0.1 · 模块化工作台<br>头像可点击更换 · 仅保存在本机</div>
+      <div class="sb-foot-sub sb-foot-detail" id="sbFootSub">个人工作台 V0.2 · 模块化工作台<br>头像可点击更换 · 仅保存在本机</div>
     </div>
   </aside>
 
@@ -711,6 +813,7 @@ kbd{
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/></svg>
           <input id="search" placeholder="搜索（/）" autocomplete="off">
         </div>
+        <button class="top-ai-btn" id="globalAiBtn" title="全局 AI 设置（供待办 AI 工作分配等共用）">✦ AI</button>
         <button class="icon-btn" id="themeBtn" title="切换浅色 / 暗色主题">☀️</button>
         <button class="icon-btn" id="dataBtn" title="数据备份与管理">⚙</button>
       </div>
@@ -731,6 +834,9 @@ kbd{
           <label class="chk" id="hideDoneBox" style="display:none"><input type="checkbox" id="hideDone"> 隐藏已完成</label>
           <span class="lane-hint" id="boardCount" style="font-size:12px;color:var(--text3)"></span>
           <div class="grow"></div>
+          <button class="tb-tool-btn" id="aiSchedUndoBtn" style="display:none" title="撤回上一次 AI 工作分配">↩ 撤回分配</button>
+          <button class="tb-tool-btn ai" id="aiSchedBtn" title="按 1:1:1:1:0.5 与 上/下/晚 2:3:3 比例智能预排未分配卡片">✦ AI 分配</button>
+          <button class="tb-tool-btn" id="widgetCfgBtn" title="开启或自定义今日半透明桌面组件"><span class="wg-dot" id="widgetBtnDot"></span>桌面组件</button>
           <button class="btn primary" id="addCardTop">＋ 新建卡片</button>
         </div>
         <div class="board" id="board"></div>
@@ -845,6 +951,7 @@ kbd{
         <button data-d="4">周四</button>
         <button data-d="5">周五</button>
         <button data-d="daily" class="day-daily" title="周一到周五每天都要做">每天</button>
+        <button data-d="standby" class="day-standby" title="需求已给出，待协作到位后再启动">待机</button>
       </div>
     </div>
     <div>
@@ -882,6 +989,61 @@ kbd{
   </div>
 </div>
 
+<!-- 全局 AI 设置弹窗 -->
+<div class="modal" id="globalAiModal">
+  <div class="modal-box" style="width:min(760px,94vw)">
+    <div class="modal-h">
+      <div>
+        <div>✦ 全局 AI 设置</div>
+        <div style="font-size:12px;font-weight:500;color:var(--text3);margin-top:2px">统一配置 OpenAI 兼容 / Claude / Gemini，供「待办看板 AI 工作分配」与扩展模块共用</div>
+      </div>
+      <button class="icon-btn" id="globalAiClose" title="关闭（Esc）">✕</button>
+    </div>
+    <div class="modal-b" id="globalAiBody"></div>
+    <div class="modal-f">
+      <button class="btn" id="globalAiTestBtn">⚡ 测试 AI 连通</button>
+      <button class="btn primary" id="globalAiSaveBtn">保存全局 AI 设置</button>
+      <button class="btn" id="globalAiClose2">关闭</button>
+    </div>
+  </div>
+</div>
+
+<!-- 待办看板 AI 工作分配预览与微调弹窗 -->
+<div class="modal" id="aiSchedModal">
+  <div class="modal-box" style="width:min(880px,95vw)">
+    <div class="modal-h">
+      <div>
+        <div>✦ AI 工作分配预览</div>
+        <div style="font-size:12px;font-weight:500;color:var(--text3);margin-top:2px">仅分配未排齐日期或时段的非待机卡片 · 下班后仅限「个人事项」 · 支持下方直接微调</div>
+      </div>
+      <button class="icon-btn" id="aiSchedClose" title="关闭（Esc）">✕</button>
+    </div>
+    <div class="modal-b" id="aiSchedBody"></div>
+    <div class="modal-f">
+      <button class="btn" id="aiSchedRetryBtn" style="display:none">↻ 重新分配</button>
+      <button class="btn" id="aiSchedClose2">取消</button>
+      <button class="btn primary" id="aiSchedApplyBtn" style="display:none">✓ 确认应用分配</button>
+    </div>
+  </div>
+</div>
+
+<!-- 桌面组件设置弹窗 -->
+<div class="modal" id="widgetModal">
+  <div class="modal-box" style="width:min(540px,94vw)">
+    <div class="modal-h">
+      <div>
+        <div>🖥 半透明桌面组件</div>
+        <div style="font-size:12px;font-weight:500;color:var(--text3);margin-top:2px">在桌面实时展示今日上午 / 下午 / 晚上 / 下班后安排，并可直接修改任务状态</div>
+      </div>
+      <button class="icon-btn" id="widgetClose" title="关闭（Esc）">✕</button>
+    </div>
+    <div class="modal-b" id="widgetBody"></div>
+    <div class="modal-f">
+      <button class="btn" id="widgetClose2">关闭</button>
+    </div>
+  </div>
+</div>
+
 <div class="menu" id="menu"></div>
 <div class="toast" id="toast"></div>
 
@@ -915,6 +1077,7 @@ const ST_MAP = {}; STATUSES.forEach(s => ST_MAP[s.id] = s);
 
 const WEEK_COLS = [
   {id:'early', name:'未开始', hint:'还没排到哪天'},
+  {id:'standby', name:'待机', hint:'等前置到位'},
   {id:'1', name:'周一', hint:''},
   {id:'2', name:'周二', hint:''},
   {id:'3', name:'周三', hint:''},
@@ -991,11 +1154,14 @@ let S = load();
 let uiTheme = 'x7';
 try { uiTheme = localStorage.getItem(UI_THEME_KEY) || 'x7'; } catch(e){}
 
-/* 扩展模块运行态（由 /api/modules 动态加载） */
+/* 扩展模块与新增全局能力运行态 */
 let MODULES = [];
 let activeModuleId = null;
 let loadedIframes = {};
 let modulesApiMeta = {remote:false, hostOnline:true};
+let globalAiState = { loading: false, config: null, testResult: null };
+let aiSchedState = { loading: false, result: null, draft: [], undoSnapshot: null };
+let widgetState = { running: false, config: { enabled:false, bgColor:'#f7f4ff', accentColor:'#6a4ae8', opacity:0.86, alwaysOnTop:false, showDone:true } };
 
 function normalize(s){
   s.cards = s.cards || [];
@@ -1219,6 +1385,7 @@ function cardHTML(c, ctx, extra, skip){
   if(ctx === 'status'){
     const l = LANE_MAP[c.lane];
     if(l) chips.push('<span class="chip"' + (c.lane === 'backlog' ? ' style="opacity:.7"' : '') + '>' + (c.lane === 'backlog' ? '未安排' : l.name) + '</span>');
+    if(isStandby(c.days)) chips.push('<span class="chip chip-standby">⏸ 待机</span>');
   }
   if(c.tag === 'personal') chips.push('<span class="chip t-personal"><i class="tag-dot"></i>个人事项</span>');
   if(ctx === 'week' || ctx === 'today'){
@@ -1319,6 +1486,7 @@ function weekKeysOf(c){
 }
 function todaySlotOf(c){
   const hasDays = !!(c.days && c.days.length);
+  if(isStandby(c.days)) return null;
   const tk = todayKey();
   if(!tk) return c.slot || '';
   if(hasDays){ if(c.days.indexOf(tk) < 0) return null; return c.slot || ''; }
@@ -1326,17 +1494,26 @@ function todaySlotOf(c){
 }
 function isThisWeek(c){ return !isDone(c); }
 function isTodayTodo(c){ if(isDone(c)) return false; return todaySlotOf(c) !== null; }
-function inWeekCol(c, dk){ const keys = weekKeysOf(c); if(dk === 'early') return keys.length === 0; return keys.indexOf(dk) >= 0; }
+function inWeekCol(c, dk){
+  const keys = weekKeysOf(c);
+  if(dk === 'standby') return isStandby(keys);
+  if(dk === 'early') return keys.length === 0;
+  if(isStandby(keys)) return false;
+  return keys.indexOf(dk) >= 0;
+}
 function inTodayCol(c, lk){ const slot = todaySlotOf(c); if(slot === null) return false; return lk === 'backlog' ? slot === '' : slot === lk; }
+function isStandby(arr){ return Array.isArray(arr) && arr.indexOf('standby') >= 0; }
 function isDaily(arr){ return Array.isArray(arr) && arr.length === 5 && ['1','2','3','4','5'].every(d => arr.indexOf(d) >= 0); }
 
 function allocChips(c, skipSlot, skipDay){
   const out = [];
   if(c.days && c.days.length){
-    if(isDaily(c.days)){
+    if(isStandby(c.days)){
+      if(skipDay !== 'standby') out.push('<span class="chip chip-standby">⏸ 待机</span>');
+    } else if(isDaily(c.days)){
       out.push('<span class="chip chip-daily">🔁 每天</span>');
     } else {
-      const rest = c.days.filter(function(d){ return d !== skipDay; }).sort();
+      const rest = c.days.filter(function(d){ return d !== skipDay && d !== 'standby'; }).sort();
       if(rest.length){
         out.push('<span class="chip">📅 ' + rest.map(function(d){ return '周' + WEEK_MAP[d].name.slice(1); }).join('·') + '</span>');
       }
@@ -1371,8 +1548,8 @@ function renderWeek(){
   $('#weekBoard').innerHTML = WEEK_COLS.map(function(raw){
     const col = Object.assign({}, raw);
     let items;
-    if(col.id === 'early'){
-      items = list.filter(function(c){ return inWeekCol(c, 'early'); }).sort(function(a,b){ return a.ct - b.ct; });
+    if(col.id === 'early' || col.id === 'standby'){
+      items = list.filter(function(c){ return inWeekCol(c, col.id); }).sort(function(a,b){ return a.ct - b.ct; });
     } else {
       const date = dates[+col.id - 1];
       col.name = '周' + col.name.slice(1);
@@ -1381,7 +1558,7 @@ function renderWeek(){
     }
     return laneBox({
       key: col.id, name: col.name, hint: col.hint,
-      cls: (col.id !== 'early' && dates[+col.id - 1] === td) ? 'lane-today' : '',
+      cls: col.id === 'standby' ? 'lane-standby' : ((col.id !== 'early' && dates[+col.id - 1] === td) ? 'lane-today' : ''),
       items: items,
       html: items.map(function(c){ return innerCard(c, {week: col.id}); }).join('')
     });
@@ -1663,6 +1840,7 @@ function newCard(opts){
 function setTag(t){ curTag = t === 'personal' ? 'personal' : ''; $$('#fTag button').forEach(b => b.classList.toggle('on', b.dataset.tag === curTag)); }
 function setDays(arr){
   curDays = Array.isArray(arr) ? arr.filter(d => WEEK_MAP[d] && d !== 'early') : [];
+  if(curDays.indexOf('standby') >= 0) curDays = ['standby'];
   $$('#fDays button').forEach(function(b){
     if(b.dataset.d === 'daily') b.classList.toggle('on', isDaily(curDays));
     else b.classList.toggle('on', curDays.indexOf(b.dataset.d) >= 0);
@@ -1816,7 +1994,11 @@ function onPointerUp(){
   if(c && newDk){
     if(inWeek){
       if(newDk === 'early'){ const was = (c.days || []).length; c.days = []; msg = was ? '已清空本周安排' : ''; }
-      else if(c.days.indexOf(newDk) < 0){ c.days.push(newDk); msg = '已加入「周' + WEEK_MAP[newDk].name.slice(1) + '」'; }
+      else if(newDk === 'standby'){ c.days = ['standby']; msg = '已设为「待机」（等前置到位）'; }
+      else {
+        c.days = (c.days || []).filter(function(d){ return d !== 'standby'; });
+        if(c.days.indexOf(newDk) < 0){ c.days.push(newDk); msg = '已加入「周' + WEEK_MAP[newDk].name.slice(1) + '」'; }
+      }
     } else if(inToday){
       if(newDk === 'backlog'){ msg = c.slot ? '已撤回「未安排」' : ''; c.slot = ''; }
       else if(c.slot !== newDk){ c.slot = newDk; msg = '已安排到「' + TODAY_MAP[newDk].name + '」'; }
@@ -1978,6 +2160,8 @@ $('#dataBtn').addEventListener('click', function(e){
     {t:'导出备份（JSON）', fn: exportData},
     {t:'导入备份…', fn: importData},
     {sep:true},
+    {t:'✦ 全局 AI 设置', fn: openGlobalAiModal},
+    {t:'🖥 桌面组件设置', fn: openWidgetModal},
     {t:'管理扩展工作台', fn: openModuleManager},
     {sep:true},
     {t:'一键清空卡片', fn: clearCards}
@@ -1997,7 +2181,9 @@ $('#fDays').addEventListener('click', function(e){
   const b = e.target.closest('button'); if(!b) return;
   const d = b.dataset.d;
   if(d === 'daily'){ setDays(isDaily(curDays) ? [] : ['1','2','3','4','5']); return; }
-  const next = curDays.slice(); const i = next.indexOf(d);
+  if(d === 'standby'){ setDays(isStandby(curDays) ? [] : ['standby']); return; }
+  const next = curDays.filter(function(x){ return x !== 'standby'; });
+  const i = next.indexOf(d);
   if(i >= 0) next.splice(i, 1); else next.push(d);
   setDays(next);
 });
@@ -2036,7 +2222,10 @@ $('#main').addEventListener('click', function(e){
       const c = S.cards.find(function(x){ return x.id === id; }); if(!c) break;
       const k = t.dataset.k;
       if(S.filter === 'week'){
-        if(k && WEEK_MAP[k] && k !== 'early'){
+        if(k === 'standby'){
+          c.days = (c.days || []).filter(function(d){ return d !== 'standby'; });
+          toast('已取消「待机」状态');
+        } else if(k && WEEK_MAP[k] && k !== 'early'){
           c.days = (c.days || []).filter(function(d){ return d !== k; });
           toast('已从「周' + WEEK_MAP[k].name.slice(1) + '」移除');
         } else { c.days = []; toast('已从本周移除'); }
@@ -2069,10 +2258,457 @@ $('#fPrio').addEventListener('click', function(e){ const b = e.target.closest('b
 $('#fStatus').addEventListener('click', function(e){ const b = e.target.closest('button'); if(b) setStatusPick(b.dataset.st); });
 $('#fTitle').addEventListener('keydown', function(e){ if(e.key === 'Enter'){ e.preventDefault(); saveCard(); } });
 
+/* ================= 全局 AI 设置弹窗 ================= */
+function jsonPost(path, payload){
+  return fetch(apiUrl(path), {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(payload || {})
+  }).then(function(r){ return r.json(); });
+}
+
+function renderGlobalAiModal(){
+  const body = $('#globalAiBody');
+  if(!body) return;
+  if(globalAiState.loading && !globalAiState.config){
+    body.innerHTML = '<div style="padding:26px;text-align:center;color:var(--text3)">正在读取全局 AI 配置…</div>';
+    return;
+  }
+  const c = globalAiState.config || {};
+  const tr = globalAiState.testResult;
+  body.innerHTML =
+    '<div style="display:flex;gap:7px;flex-wrap:wrap;margin-bottom:2px">' +
+      '<span class="ai-pill ok">✓ 已接入：待办看板 AI 工作分配</span>' +
+      '<span class="ai-pill">供所有扩展模块共用</span>' +
+    '</div>' +
+    '<div class="ai-cfg-grid">' +
+      '<div class="ai-cfg-field">' +
+        '<label>协议类型 <small>(provider)</small></label>' +
+        '<select id="gaProvider">' +
+          '<option value="openai"' + (c.provider === 'openai' ? ' selected' : '') + '>OpenAI 兼容协议（DeepSeek / Qwen / 智谱 / OpenAI）</option>' +
+          '<option value="anthropic"' + (c.provider === 'anthropic' ? ' selected' : '') + '>Anthropic Claude</option>' +
+          '<option value="gemini"' + (c.provider === 'gemini' ? ' selected' : '') + '>Google Gemini</option>' +
+        '</select>' +
+      '</div>' +
+      '<div class="ai-cfg-field">' +
+        '<label>模型名称 <small>(model)</small></label>' +
+        '<input type="text" id="gaModel" value="' + esc(c.model || '') + '" placeholder="如 deepseek-chat / gpt-4o">' +
+      '</div>' +
+      '<div class="ai-cfg-field">' +
+        '<label>接口地址 <small>(apiBase)</small></label>' +
+        '<input type="text" id="gaApiBase" value="' + esc(c.apiBase || '') + '" placeholder="https://api.openai.com/v1">' +
+      '</div>' +
+      '<div class="ai-cfg-field">' +
+        '<label>API Key <small>' + (c.apiKeySet ? ('已配置 ' + esc(c.apiKeyMasked) + ' · 留空不变') : '未配置') + '</small></label>' +
+        '<input type="password" id="gaApiKey" value="" placeholder="' + (c.apiKeySet ? '已保存（如需更换请重新输入）' : '输入 API Key') + '">' +
+      '</div>' +
+      '<div class="ai-cfg-field">' +
+        '<label>最大输出 Token <small>推理模型建议 ≥ 8192</small></label>' +
+        '<input type="number" id="gaMaxTok" min="256" max="32000" value="' + esc(c.maxTokens || 8192) + '">' +
+      '</div>' +
+      '<div class="ai-cfg-field">' +
+        '<label>请求超时（秒） / 温度</label>' +
+        '<div style="display:flex;gap:8px">' +
+          '<input type="number" id="gaTimeout" min="10" max="300" value="' + esc(c.timeoutSec || 90) + '">' +
+          '<input type="number" id="gaTemp" min="0" max="2" step="0.1" value="' + esc(c.temperature != null ? c.temperature : 0.2) + '">' +
+        '</div>' +
+      '</div>' +
+      '<div class="ai-cfg-field full" style="display:flex;flex-direction:row;flex-wrap:wrap;gap:10px">' +
+        '<label class="ai-cfg-sw"><input type="checkbox" id="gaVision"' + (c.visionEnabled !== false ? ' checked' : '') + '>视觉开关（识图 / 多模态）</label>' +
+        '<label class="ai-cfg-sw"><input type="checkbox" id="gaUseProxy"' + (c.useProxy !== false ? ' checked' : '') + '>请求公网 AI 时使用系统代理（内网自动绕过）</label>' +
+      '</div>' +
+    '</div>' +
+    (tr ? '<div class="ai-test-res ' + (tr.ok ? 'ok' : 'err') + '">' +
+      (tr.ok ? ('✓ 连通正常（' + esc(tr.model || '') + ' · ' + tr.latencyMs + 'ms）：' + esc(tr.reply || ''))
+             : ('✕ 测试失败（' + tr.latencyMs + 'ms）：' + esc(tr.error || ''))) +
+    '</div>' : '');
+}
+function collectGlobalAiForm(){
+  if(!$('#gaProvider')) return null;
+  const p = {
+    provider: $('#gaProvider').value,
+    model: $('#gaModel').value.trim(),
+    apiBase: $('#gaApiBase').value.trim(),
+    maxTokens: parseInt($('#gaMaxTok').value || '8192', 10),
+    timeoutSec: parseInt($('#gaTimeout').value || '90', 10),
+    temperature: parseFloat($('#gaTemp').value || '0.2'),
+    visionEnabled: $('#gaVision').checked,
+    useProxy: $('#gaUseProxy').checked
+  };
+  const ak = $('#gaApiKey').value.trim();
+  if(ak) p.apiKey = ak;
+  return p;
+}
+function openGlobalAiModal(){
+  $('#globalAiModal').classList.add('on');
+  globalAiState.testResult = null;
+  globalAiState.loading = true;
+  renderGlobalAiModal();
+  fetch(apiUrl('/api/ai/config')).then(function(r){ return r.json(); }).then(function(j){
+    globalAiState.loading = false;
+    if(j && j.ok && j.config) globalAiState.config = j.config;
+    renderGlobalAiModal();
+  }).catch(function(){ globalAiState.loading = false; renderGlobalAiModal(); });
+}
+
+/* ================= 待办看板 AI 工作分配（预览 + 内联微调 + 撤回） ================= */
+const AIS_DAY_LABEL = {'1':'周一','2':'周二','3':'周三','4':'周四','5':'周五'};
+const AIS_SLOT_LABEL = {'morning':'上午','afternoon':'下午','evening':'晚上','afterwork':'下班后'};
+
+function calcAiDraftCounts(){
+  const base = (aiSchedState.result && aiSchedState.result.stats) || {};
+  const dayC = Object.assign({'1':0,'2':0,'3':0,'4':0,'5':0}, base.beforeDay || {});
+  const slotC = Object.assign({'morning':0,'afternoon':0,'evening':0,'afterwork':0}, base.beforeSlot || {});
+  (aiSchedState.draft || []).forEach(function(it){
+    if(!it.apply) return;
+    if(it.need !== 'slot' && it.day && dayC[it.day] != null) dayC[it.day]++;
+    if(it.need !== 'day' && it.slot && slotC[it.slot] != null) slotC[it.slot]++;
+  });
+  return {dayC, slotC};
+}
+function renderAiSchedBarsHtml(){
+  const c = calcAiDraftCounts();
+  const maxDay = Math.max(1, c.dayC['1'], c.dayC['2'], c.dayC['3'], c.dayC['4'], c.dayC['5']);
+  const maxSlot = Math.max(1, c.slotC.morning, c.slotC.afternoon, c.slotC.evening, c.slotC.afterwork);
+  const dayRows = ['1','2','3','4','5'].map(function(d){
+    const v = c.dayC[d] || 0;
+    return '<div class="ais-bar-row"><span class="ais-bar-lbl">' + AIS_DAY_LABEL[d] + '</span>' +
+      '<div class="ais-bar-track"><div class="ais-bar-fill" style="width:' + Math.round(v / maxDay * 100) + '%"></div></div>' +
+      '<span class="ais-bar-num">' + v + ' 项</span></div>';
+  }).join('');
+  const slotRows = ['morning','afternoon','evening','afterwork'].map(function(s){
+    const v = c.slotC[s] || 0;
+    return '<div class="ais-bar-row"><span class="ais-bar-lbl">' + AIS_SLOT_LABEL[s] + '</span>' +
+      '<div class="ais-bar-track"><div class="ais-bar-fill" style="width:' + Math.round(v / maxSlot * 100) + '%' + (s === 'afterwork' ? ';background:var(--ok)' : '') + '"></div></div>' +
+      '<span class="ais-bar-num">' + v + ' 项</span></div>';
+  }).join('');
+  return '<div class="ais-bars-grid">' +
+    '<div class="ais-bar-card"><h4><span>周一～周五分布</span><small>目标 1:1:1:1:0.5</small></h4>' + dayRows + '</div>' +
+    '<div class="ais-bar-card"><h4><span>时段分布（下班后仅个人）</span><small>目标 上/下/晚 2:3:3</small></h4>' + slotRows + '</div>' +
+  '</div>';
+}
+function updateAiSchedLiveStats(){
+  const barsEl = $('#aisBarsHost');
+  if(barsEl) barsEl.innerHTML = renderAiSchedBarsHtml();
+  const applyCnt = (aiSchedState.draft || []).filter(function(x){ return x.apply; }).length;
+  const applyBtn = $('#aiSchedApplyBtn');
+  if(applyBtn){
+    applyBtn.textContent = '✓ 确认应用分配（' + applyCnt + ' 张）';
+    applyBtn.disabled = applyCnt === 0;
+  }
+}
+function renderAiSchedModal(){
+  const body = $('#aiSchedBody');
+  const applyBtn = $('#aiSchedApplyBtn');
+  const retryBtn = $('#aiSchedRetryBtn');
+  if(aiSchedState.loading){
+    applyBtn.style.display = 'none';
+    retryBtn.style.display = 'none';
+    body.innerHTML = '<div style="padding:36px 20px;text-align:center;color:var(--text2)">' +
+      '<div style="font-size:28px;margin-bottom:8px">✦</div>' +
+      '<div style="font-weight:800;font-size:14.5px">AI 正在按 1:1:1:1:0.5 与 2:3:3 比例智能预排本周工作…</div>' +
+      '<div style="font-size:12px;color:var(--text3);margin-top:6px">不会改动已排齐或标记为「待机」的卡片</div>' +
+    '</div>';
+    return;
+  }
+  const res = aiSchedState.result;
+  if(!res || !res.ok){
+    applyBtn.style.display = 'none';
+    retryBtn.style.display = 'inline-flex';
+    body.innerHTML = '<div class="ai-warn-box"><b>分配失败：</b>' + esc((res && res.error) || '未知错误') + '</div>';
+    return;
+  }
+  if(res.empty || !aiSchedState.draft.length){
+    applyBtn.style.display = 'none';
+    retryBtn.style.display = 'none';
+    body.innerHTML = '<div style="padding:26px;text-align:center;color:var(--text2);font-size:13.5px">✨ ' + esc(res.message || '当前没有需要分配的卡片') + '</div>' +
+      '<div id="aisBarsHost">' + renderAiSchedBarsHtml() + '</div>';
+    return;
+  }
+  retryBtn.style.display = 'inline-flex';
+  applyBtn.style.display = 'inline-flex';
+  const listHtml = aiSchedState.draft.map(function(it, idx){
+    const dayOpts = ['1','2','3','4','5'].map(function(d){
+      return '<option value="' + d + '"' + (it.day === d ? ' selected' : '') + '>' + AIS_DAY_LABEL[d] + '</option>';
+    }).join('');
+    const allowedSlots = it.isPersonal ? ['morning','afternoon','evening','afterwork'] : ['morning','afternoon','evening'];
+    const slotOpts = allowedSlots.map(function(s){
+      return '<option value="' + s + '"' + (it.slot === s ? ' selected' : '') + '>' + AIS_SLOT_LABEL[s] + '</option>';
+    }).join('');
+    const needTag = it.need === 'day' ? '仅补日期' : (it.need === 'slot' ? '仅补时段' : '日期+时段');
+    return '<div class="ais-row' + (it.apply ? '' : ' off') + '" data-aidx="' + idx + '">' +
+      '<input type="checkbox" class="ais-chk" data-aidx="' + idx + '"' + (it.apply ? ' checked' : '') + '>' +
+      '<div class="ais-info">' +
+        '<div class="ais-title">' + esc(it.title) + '</div>' +
+        '<div class="ais-sub">' +
+          '<span class="ai-pill">' + needTag + '</span>' +
+          (it.prio === 'hi' ? '<span class="chip p-hi">高</span>' : (it.prio === 'mid' ? '<span class="chip p-mid">中</span>' : '')) +
+          (it.isPersonal ? '<span class="chip t-personal"><i class="tag-dot"></i>个人事项</span>' : '') +
+          '<span>' + esc(it.reason || '') + '</span>' +
+        '</div>' +
+      '</div>' +
+      '<div class="ais-ctl">' +
+        '<select class="ais-day" data-aidx="' + idx + '"' + (it.need === 'slot' ? ' disabled title="保留原日期"' : '') + '>' + dayOpts + '</select>' +
+        '<select class="ais-slot" data-aidx="' + idx + '"' + (it.need === 'day' ? ' disabled title="保留原时段"' : '') + '>' + slotOpts + '</select>' +
+      '</div>' +
+    '</div>';
+  }).join('');
+  body.innerHTML =
+    '<div class="ais-sum">' +
+      '<span><b>' + (res.usedFallback ? '规则引擎' : esc(res.model || 'AI')) + '：</b>' + esc(res.summary || '') + '</span>' +
+      '<span style="font-size:11.5px;color:var(--text3)">跳过待机 ' + (res.skippedStandby || 0) + ' · 已排齐 ' + (res.skippedAlready || 0) + '</span>' +
+    '</div>' +
+    '<div id="aisBarsHost">' + renderAiSchedBarsHtml() + '</div>' +
+    '<div style="font-size:12px;font-weight:700;color:var(--text2)">共 ' + aiSchedState.draft.length + ' 张待分配（可直接勾选或修改下拉项微调）：</div>' +
+    '<div class="ais-list" id="aisList">' + listHtml + '</div>';
+  updateAiSchedLiveStats();
+}
+function openAiScheduleModal(){
+  $('#aiSchedModal').classList.add('on');
+  aiSchedState.loading = true;
+  aiSchedState.result = null;
+  aiSchedState.draft = [];
+  renderAiSchedModal();
+  const wd = new Date().getDay();
+  const tw = (wd >= 1 && wd <= 5) ? String(wd) : '';
+  jsonPost('/api/ai/schedule', {cards: S.cards, todayWeekday: tw}).then(function(j){
+    aiSchedState.loading = false;
+    aiSchedState.result = j;
+    aiSchedState.draft = ((j && j.assignments) || []).map(function(a){
+      return {
+        id: a.id, title: a.title, prio: a.prio, isPersonal: !!a.isPersonal,
+        need: a.need, oldDays: a.oldDays || [], oldSlot: a.oldSlot || '',
+        day: (a.days && a.days[0]) || '1', slot: a.slot || 'afternoon',
+        reason: a.reason || '', apply: true
+      };
+    });
+    renderAiSchedModal();
+  }).catch(function(err){
+    aiSchedState.loading = false;
+    aiSchedState.result = {ok: false, error: (err && err.message) || '请求失败'};
+    renderAiSchedModal();
+  });
+}
+function applyAiScheduleDraft(){
+  const toApply = (aiSchedState.draft || []).filter(function(x){ return x.apply; });
+  if(!toApply.length) return;
+  aiSchedState.undoSnapshot = JSON.parse(JSON.stringify(S.cards));
+  let applied = 0;
+  toApply.forEach(function(it){
+    const c = S.cards.find(function(x){ return x.id === it.id; });
+    if(!c || isDone(c) || isStandby(c.days)) return;
+    if(it.need !== 'slot' && it.day) c.days = [it.day];
+    if(it.need !== 'day' && it.slot){
+      if(c.tag === 'personal' || it.slot !== 'afterwork') c.slot = it.slot;
+    }
+    applied++;
+  });
+  save(); renderAll();
+  const undoBtn = $('#aiSchedUndoBtn');
+  if(undoBtn) undoBtn.style.display = 'inline-flex';
+  $('#aiSchedModal').classList.remove('on');
+  toast('已应用 ' + applied + ' 张卡片的本周排期（可点击「撤回分配」恢复）');
+}
+
+/* ================= 桌面组件设置弹窗 ================= */
+const WG_PRESETS = [
+  {bg:'#f7f4ff', ac:'#6a4ae8', name:'浅粉紫'},
+  {bg:'#ffffff', ac:'#6a4ae8', name:'纯白'},
+  {bg:'#f4f1ea', ac:'#b8791a', name:'暖米纸'},
+  {bg:'#eef7f4', ac:'#159464', name:'青雾绿'},
+  {bg:'#1f1b2e', ac:'#9b7bf0', name:'夜幕紫'},
+  {bg:'#12141c', ac:'#38c8c0', name:'深空黑'}
+];
+function syncWidgetDot(){
+  const dot = $('#widgetBtnDot');
+  if(dot) dot.classList.toggle('on', !!widgetState.running);
+}
+function hexLumSimple(hex){
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ''));
+  if(!m) return 0.9;
+  const n = parseInt(m[1], 16);
+  return (0.2126 * ((n >> 16) & 255) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255;
+}
+function renderWidgetModal(){
+  const body = $('#widgetBody');
+  if(!body) return;
+  const c = widgetState.config || {};
+  const running = !!widgetState.running;
+  const pct = Math.round((c.opacity != null ? c.opacity : 0.86) * 100);
+  const bg = c.bgColor || '#f7f4ff';
+  const darkBg = hexLumSimple(bg) < 0.42;
+  body.innerHTML =
+    '<div class="wg-status-card">' +
+      '<div>' +
+        '<div style="font-weight:800;font-size:14px;color:' + (running ? 'var(--ok)' : 'var(--text2)') + '">' + (running ? '● 桌面组件运行中' : '● 桌面组件未开启') + '</div>' +
+        '<div style="font-size:11.5px;color:var(--text3);margin-top:2px">' + (c.alwaysOnTop ? '当前层级：始终置顶悬浮' : '当前层级：贴在桌面底层（不遮挡工作窗口）') + '</div>' +
+      '</div>' +
+      (running
+        ? '<button class="btn danger sm" id="wgToggleBtn" data-op="stop">■ 关闭桌面组件</button>'
+        : '<button class="btn primary sm" id="wgToggleBtn" data-op="start">▶ 开启桌面组件</button>') +
+    '</div>' +
+    '<div class="ai-cfg-field">' +
+      '<label>组件底色 <small>选择预设或自定义色板</small></label>' +
+      '<div class="wg-swatches">' +
+        WG_PRESETS.map(function(p){
+          return '<button type="button" class="wg-sw' + (p.bg.toLowerCase() === bg.toLowerCase() ? ' on' : '') + '" data-bg="' + p.bg + '" data-ac="' + p.ac + '" style="background:' + p.bg + '" title="' + p.name + '"></button>';
+        }).join('') +
+        '<input type="color" id="wgColorPicker" value="' + esc(bg) + '" style="width:36px;height:28px;border:1px solid var(--line);border-radius:7px;background:transparent;cursor:pointer">' +
+      '</div>' +
+    '</div>' +
+    '<div class="ai-cfg-field">' +
+      '<label>透明度 <small id="wgOpLabel">' + pct + '%</small></label>' +
+      '<input type="range" id="wgOpRange" min="30" max="100" step="1" value="' + pct + '" style="width:100%;accent-color:var(--violet)">' +
+    '</div>' +
+    '<div style="display:flex;gap:10px;flex-wrap:wrap">' +
+      '<label class="ai-cfg-sw"><input type="checkbox" id="wgOnTopChk"' + (c.alwaysOnTop ? ' checked' : '') + '>始终置顶悬浮（默认贴桌面底层）</label>' +
+      '<label class="ai-cfg-sw"><input type="checkbox" id="wgShowDoneChk"' + (c.showDone !== false ? ' checked' : '') + '>显示今日已完成任务</label>' +
+    '</div>' +
+    '<div class="wg-preview" id="wgPreview" style="background:' + esc(bg) + ';opacity:' + (pct / 100) + ';color:' + (darkBg ? '#f2eefc' : '#241d38') + '">' +
+      '<div class="wp-t">预览 · 今日待办（上午 / 下午 / 晚上 / 下班后）</div>' +
+      '<div class="wp-s">修改颜色、透明度或层级后会实时同步到运行中的桌面组件</div>' +
+    '</div>';
+}
+function saveWidgetPatch(patch){
+  widgetState.config = Object.assign({}, widgetState.config, patch);
+  const pv = $('#wgPreview');
+  if(pv){
+    const bg = widgetState.config.bgColor || '#f7f4ff';
+    const op = widgetState.config.opacity != null ? widgetState.config.opacity : 0.86;
+    pv.style.background = bg;
+    pv.style.opacity = String(op);
+    pv.style.color = hexLumSimple(bg) < 0.42 ? '#f2eefc' : '#241d38';
+  }
+  jsonPost('/api/widget/config', {config: patch}).then(function(j){
+    if(j && j.config) widgetState.config = j.config;
+    if(j && typeof j.running === 'boolean') widgetState.running = j.running;
+    syncWidgetDot();
+  }).catch(function(){});
+}
+function fetchWidgetStatus(renderModalAfter){
+  fetch(apiUrl('/api/widget/status')).then(function(r){ return r.json(); }).then(function(j){
+    if(j && j.ok){
+      widgetState.running = !!j.running;
+      if(j.config) widgetState.config = j.config;
+      syncWidgetDot();
+      if(renderModalAfter) renderWidgetModal();
+    }
+  }).catch(function(){});
+}
+function openWidgetModal(){
+  $('#widgetModal').classList.add('on');
+  renderWidgetModal();
+  fetchWidgetStatus(true);
+}
+
+/* 新弹窗按钮事件绑定 */
+$('#globalAiBtn').addEventListener('click', openGlobalAiModal);
+$('#globalAiClose').addEventListener('click', function(){ $('#globalAiModal').classList.remove('on'); });
+$('#globalAiClose2').addEventListener('click', function(){ $('#globalAiModal').classList.remove('on'); });
+$('#globalAiModal').addEventListener('click', function(e){ if(e.target === $('#globalAiModal')) $('#globalAiModal').classList.remove('on'); });
+$('#globalAiSaveBtn').addEventListener('click', function(){
+  const p = collectGlobalAiForm(); if(!p) return;
+  jsonPost('/api/ai/config', {config: p}).then(function(j){
+    if(j && j.ok && j.config){
+      globalAiState.config = j.config;
+      toast('全局 AI 设置已保存');
+      renderGlobalAiModal();
+    } else { toast((j && j.error) || '保存失败'); }
+  }).catch(function(){ toast('保存失败'); });
+});
+$('#globalAiTestBtn').addEventListener('click', function(){
+  const p = collectGlobalAiForm() || {};
+  globalAiState.testResult = null;
+  $('#globalAiTestBtn').textContent = '测试中…';
+  jsonPost('/api/ai/test', {config: p}).then(function(j){
+    $('#globalAiTestBtn').textContent = '⚡ 测试 AI 连通';
+    globalAiState.testResult = j;
+    renderGlobalAiModal();
+  }).catch(function(err){
+    $('#globalAiTestBtn').textContent = '⚡ 测试 AI 连通';
+    globalAiState.testResult = {ok:false, latencyMs:0, error:(err && err.message) || '请求失败'};
+    renderGlobalAiModal();
+  });
+});
+
+$('#aiSchedBtn').addEventListener('click', openAiScheduleModal);
+$('#aiSchedRetryBtn').addEventListener('click', openAiScheduleModal);
+$('#aiSchedApplyBtn').addEventListener('click', applyAiScheduleDraft);
+$('#aiSchedClose').addEventListener('click', function(){ $('#aiSchedModal').classList.remove('on'); });
+$('#aiSchedClose2').addEventListener('click', function(){ $('#aiSchedModal').classList.remove('on'); });
+$('#aiSchedModal').addEventListener('click', function(e){ if(e.target === $('#aiSchedModal')) $('#aiSchedModal').classList.remove('on'); });
+$('#aiSchedUndoBtn').addEventListener('click', function(){
+  if(!aiSchedState.undoSnapshot) return;
+  S.cards = aiSchedState.undoSnapshot;
+  aiSchedState.undoSnapshot = null;
+  $('#aiSchedUndoBtn').style.display = 'none';
+  save(); renderAll(); toast('已撤回上一次 AI 工作分配');
+});
+$('#aiSchedBody').addEventListener('change', function(e){
+  const idx = parseInt(e.target.dataset && e.target.dataset.aidx, 10);
+  if(isNaN(idx) || !aiSchedState.draft[idx]) return;
+  if(e.target.classList.contains('ais-chk')){
+    aiSchedState.draft[idx].apply = e.target.checked;
+    const row = e.target.closest('.ais-row');
+    if(row) row.classList.toggle('off', !e.target.checked);
+  } else if(e.target.classList.contains('ais-day')){
+    aiSchedState.draft[idx].day = e.target.value;
+  } else if(e.target.classList.contains('ais-slot')){
+    aiSchedState.draft[idx].slot = e.target.value;
+  }
+  updateAiSchedLiveStats();
+});
+
+$('#widgetCfgBtn').addEventListener('click', openWidgetModal);
+$('#widgetClose').addEventListener('click', function(){ $('#widgetModal').classList.remove('on'); });
+$('#widgetClose2').addEventListener('click', function(){ $('#widgetModal').classList.remove('on'); });
+$('#widgetModal').addEventListener('click', function(e){ if(e.target === $('#widgetModal')) $('#widgetModal').classList.remove('on'); });
+$('#widgetBody').addEventListener('click', function(e){
+  const sw = e.target.closest('.wg-sw');
+  if(sw){
+    saveWidgetPatch({bgColor: sw.dataset.bg, accentColor: sw.dataset.ac});
+    renderWidgetModal();
+    return;
+  }
+  const tbtn = e.target.closest('#wgToggleBtn');
+  if(tbtn){
+    const op = tbtn.dataset.op;
+    tbtn.disabled = true;
+    tbtn.textContent = op === 'start' ? '启动中…' : '关闭中…';
+    jsonPost(op === 'start' ? '/api/widget/start' : '/api/widget/stop', {}).then(function(j){
+      widgetState.running = !!(j && j.status ? j.status.running : (op === 'start'));
+      if(j && j.status && j.status.config) widgetState.config = j.status.config;
+      syncWidgetDot();
+      renderWidgetModal();
+      toast((j && j.message) || (j && j.error) || '已更新');
+    }).catch(function(){ toast('操作失败'); renderWidgetModal(); });
+  }
+});
+$('#widgetBody').addEventListener('input', function(e){
+  if(e.target.id === 'wgColorPicker'){
+    saveWidgetPatch({bgColor: e.target.value});
+  } else if(e.target.id === 'wgOpRange'){
+    const lbl = $('#wgOpLabel');
+    if(lbl) lbl.textContent = e.target.value + '%';
+    saveWidgetPatch({opacity: parseInt(e.target.value, 10) / 100});
+  }
+});
+$('#widgetBody').addEventListener('change', function(e){
+  if(e.target.id === 'wgOnTopChk'){
+    saveWidgetPatch({alwaysOnTop: e.target.checked});
+    renderWidgetModal();
+  } else if(e.target.id === 'wgShowDoneChk'){
+    saveWidgetPatch({showDone: e.target.checked});
+  }
+});
+
 document.addEventListener('keydown', function(e){
   const tag = (e.target.tagName || '').toLowerCase();
   const typing = tag === 'input' || tag === 'textarea' || tag === 'select' || e.target.isContentEditable;
   if(e.key === 'Escape'){
+    if($('#globalAiModal').classList.contains('on')){ $('#globalAiModal').classList.remove('on'); return; }
+    if($('#aiSchedModal').classList.contains('on')){ $('#aiSchedModal').classList.remove('on'); return; }
+    if($('#widgetModal').classList.contains('on')){ $('#widgetModal').classList.remove('on'); return; }
     if($('#modModal').classList.contains('on')){ $('#modModal').classList.remove('on'); return; }
     if($('#menu').classList.contains('on')){ hideMenu(); return; }
     if($('#drawer').classList.contains('on')){ closeDrawer(); return; }
@@ -2097,8 +2733,9 @@ function init(){
   renderToolNav();
   setView(S.view || 'time');
   fetchModules(true);
-  /* 每 30 秒静默刷新一次模块状态 */
-  setInterval(function(){ fetchModules(true); }, 30000);
+  fetchWidgetStatus(false);
+  /* 每 30 秒静默刷新一次模块与桌面组件状态 */
+  setInterval(function(){ fetchModules(true); fetchWidgetStatus(false); }, 30000);
 }
 init();
 

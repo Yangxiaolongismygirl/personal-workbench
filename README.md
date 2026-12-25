@@ -4,7 +4,7 @@
 
 <img src="docs/images/hero-board.png" width="760" alt="个人工作台四列看板主界面">
 
-> 版本：V0.1 ｜ 运行环境：Windows 10 / 11（本地服务，兼容 Linux / macOS 直接运行 Python），跨端浏览器访问；仅依赖 Python 3.10+ 标准库，无第三方包，无需 Node 构建。
+> 版本：V0.2 ｜ 运行环境：Windows 10 / 11（本地服务，兼容 Linux / macOS 直接运行 Python；可选安装 `pywebview` 启用半透明桌面组件），跨端浏览器访问；核心主干仅依赖 Python 3.10+ 标准库，无 Node 构建。
 
 ---
 
@@ -23,9 +23,12 @@
 
 | 组件 | 职责 | 关键文件 |
 | --- | --- | --- |
-| 前端主壳 | 概览、三视图待办看板、Keep-Alive 模块舞台、主题切换与导入导出 | [`src/工作台.html`](src/工作台.html) |
+| 前端主壳 | 概览、三视图待办看板、全局 AI 设置、AI 分配预览与桌面组件控制、Keep-Alive 模块宿主 | [`src/工作台.html`](src/工作台.html) |
 | 前端同步桥 | 首拉只读闸、本地变更节流推送、冲突判定与手动确认弹窗 | [`src/_sync.js`](src/_sync.js) |
-| 本地双模式引擎 | `local`（8099 本地隔离）/ `proxy`（8088 云端代理 + 反代 + 隧道客户端 + 一键发布） | [`local_server.py`](local_server.py) |
+| 本地双模式引擎 | `local`（8099 本地隔离）/ `proxy`（8088 云端代理 + 反代 + 隧道客户端 + 一键发布 + `/api/ai/*` & `/api/widget/*`） | [`local_server.py`](local_server.py) |
+| 全局 AI 引擎 | 统一管理 OpenAI 兼容 / Anthropic / Gemini 协议配置、代理自动绕过与连通性测试 | [`ai_service.py`](ai_service.py) |
+| 智能排期引擎 | 按 `1:1:1:1:0.5`（周一～周五）与 `2:3:3`（上午/下午/晚上）预排未分配卡片，含规则兜底 | [`todo_ai_service.py`](todo_ai_service.py) |
+| 桌面悬浮组件 | Windows 10/11 原生无边框半透明圆角今日待办小组件（支持拖拽、缩放、置底/置顶与状态回写） | [`desktop_widget.py`](desktop_widget.py) |
 | 云端数据与中继服务 | 唯一真相源 `state.json`、三道防丢闸、40 代快照回滚、反向隧道中继与前端热更新 | [`cloud/server.py`](cloud/server.py) |
 | 模块扩展宿主 | 自动发现 `modules/*` 静态模块，以及反代挂载 `modules.local.json` 本地服务 | [`docs/MODULE_SPEC.md`](docs/MODULE_SPEC.md) |
 
@@ -45,8 +48,11 @@
 | --- | --- |
 | **概览 (`dash`)** | 汇总今日聚焦、各状态分布、进度与快捷入口 |
 | **待办 · 全部** | 按 `未开始` / `进行中` / `已暂停` / `已完成` 四列管理全量卡片，支持列内排序与批量移动 |
-| **待办 · 本周** | 按 `未开始` 与 `周一` ～ `周五` 分栏排期，支持多日跨天卡片、周末与每周推进 |
+| **待办 · 本周** | 按 `未开始`、`待机` 与 `周一` ～ `周五` 分栏排期，支持多日跨天卡片、周末与每周推进；标记为「待机」的卡片等待前置条件到位，不进入今日视图与 AI 自动排期 |
 | **待办 · 今日** | 按 `未安排` / `上午` / `下午` / `晚上` / `下班后` 时段精细调度；支持 `每天` 重复与个人事项标识 |
+| **✦ 全局 AI 引擎** | 顶栏 `✦ AI` 入口统一配置 OpenAI 兼容 / Claude / Gemini 接口、Token 上限、温度、视觉与代理策略，支持一键连通测试（配置存放在本地 `global_ai_config.json`，已加入 `.gitignore`） |
+| **✦ AI 智能周工作分配** | 工具栏一键预排尚未排齐日期或时段的非待机卡片：周一～周五目标比例 `1:1:1:1:0.5`，日内上午/下午/晚上 `2:3:3`，「下班后」仅分配给「个人事项」；提供分布条预览、逐项勾选/下拉微调与应用后一键撤回；未配置 AI 时自动回退至确定性规则引擎 |
+| **🖥 半透明桌面组件** | 可选开启的 Windows 今日待办悬浮窗（[`desktop_widget.py`](desktop_widget.py)，依赖 `pywebview`）：实时展示今日上午/下午/晚上/下班后安排，支持直接调整任务状态并回写主工作台、预设/自定义底色、透明度、贴桌面底层/始终置顶、原生拖拽与缩放，并自动保存位置尺寸（`desktop_widget_config.json` 已加入 `.gitignore`） |
 | **导入导出与快捷操作** | 支持全量 JSON 备份导出/导入、`clearCards` 二次确认清空，以及快捷键操作 |
 
 常用快捷键：`N` 新建卡片（看板视图下）、`/` 聚焦顶部搜索框、`Esc` 依次关闭模块弹窗 / 右键菜单 / 编辑抽屉。
@@ -203,11 +209,37 @@ python local_server.py --mode proxy --port 8088 --open
 
 ---
 
+## 版本更新记录（V0.2 vs V0.1）
+
+自 `V0.1`（`7f7e038`）以来，工作台主干新增并修复了以下核心能力：
+
+1. **新增全局 AI 服务层（[`ai_service.py`](ai_service.py)）**
+   - 支持 OpenAI 兼容协议、Anthropic Claude、Google Gemini 三类协议配置。
+   - 顶栏新增 `✦ AI` 入口与配置弹窗（`GET/POST /api/ai/config`、`POST /api/ai/test`），支持 API Key 脱敏回显、留空不覆盖与一键连通性测试。
+   - 支持自动绕过内网地址代理，凭据保存于 `.gitignore` 忽略的 `global_ai_config.json`。
+2. **新增待办「待机」状态（[`src/工作台.html`](src/工作台.html)）**
+   - 卡片「本周安排」与本周视图新增 `待机` 选项与独立虚线分栏，用于标记“已发出/待前置条件到位再启动”的任务。
+   - 标记为 `待机` 的卡片自动显示 `⏸ 待机` 徽标，不进入「今日」视图、桌面组件以及 AI 自动排期队列；支持拖拽进出 `待机` 栏或点击 `×` 取消。
+3. **新增 AI 智能周工作分配（[`todo_ai_service.py`](todo_ai_service.py)）**
+   - 待办看板工具栏新增 `✦ AI 分配` 与 `↩ 撤回分配` 按钮（`POST /api/ai/schedule`）。
+   - 严格遵循四条调度规则：仅处理未排齐日期或时段的非待机卡片；「下班后」仅允许「个人事项」；周一～周五比例约 `1:1:1:1:0.5`；日内上午/下午/晚上约 `2:3:3`。
+   - 提供分布柱状图实时预览、逐张勾选与下拉框内联微调、应用后一键撤回；未配置 AI Key 时自动切换规则引擎兜底。
+4. **新增 Windows 半透明圆角桌面组件（[`desktop_widget.py`](desktop_widget.py)）**
+   - 待办工具栏与设置菜单新增 `桌面组件` 开关与外观定制弹窗（`GET /api/widget/status`、`GET /api/widget/config`、`GET /api/widget/today`、`POST /api/widget/start|stop|config|card-status`）。
+   - 支持预设/自定义底色、30%–100% 透明度、贴桌面底层/始终置顶、是否显示已完成项；主服务 `--stop` 时同步关闭组件，开启过组件时随主服务启动自动恢复。
+   - 修复 WinForms `ShowInTaskbar` 触发 `RecreateHandle()` 导致的 WebView2 白屏问题，改为 `WS_EX_TOOLWINDOW` + 原生 Win32 拖拽/缩放，并在 Windows 10 上通过 `shadow=False` + `CreateRoundRectRgn`/`SetWindowRgn` 消除圆角直角边。
+5. **代理与稳定性修复（[`local_server.py`](local_server.py)）**
+   - 新增 `do_DELETE` 方法以支持子模块 `/m/<id>/*` 的 `DELETE` 请求透传。
+   - 修复 `HTTP/1.1` 长连接下部分 `do_POST` 路由（`/api/local-shutdown`、`/api/modules/<id>/start`、`/api/widget/start`、`/api/widget/stop`）未读取请求体导致后续请求解析成 `501 Unsupported method ('{}GET')` 的问题。
+   - `.gitignore` 新增排除 `global_ai_config.json` 与 `desktop_widget_config.json`。
+
+---
+
 ## 隐私与数据
 
-- **零遥测、零外联上报**：除用户自行配置的 `cloud_url` 外，本地服务与前端页面不向任何第三方域名发起请求。
+- **零遥测、零外联上报**：除用户自行配置的 `cloud_url` 及主动启用的 AI 接口外，本地服务与前端页面不向任何第三方域名发起请求。
 - **本地优先与凭据隔离**：待办数据保存在本地 `dev_data/state.json` 或由用户自主部署的云端 `state.json`；自定义头像仅存放在当前浏览器的 `localStorage` 中。
-- **仓库清洁边界**：`.gitignore` 已默认排除 `config.local.json`、`modules.local.json`、`cloud/cloud_tokens.json`、`dev_data/`、`cloud_backups/`、`logs/` 与 `backup/`。
+- **仓库清洁边界**：`.gitignore` 已默认排除 `config.local.json`、`modules.local.json`、`global_ai_config.json`、`desktop_widget_config.json`、`cloud/cloud_tokens.json`、`dev_data/`、`cloud_backups/`、`logs/` 与 `backup/`。
 
 ---
 
@@ -223,4 +255,4 @@ python local_server.py --mode proxy --port 8088 --open
 
 ---
 
-<sub>English summary: Personal Workbench V0.1 is a zero-dependency personal productivity host built with Python standard library and vanilla HTML/CSS/JS, featuring a 3-view Kanban board, 3-gate data-loss-protected cross-device sync with 40 rolling snapshots, a reverse HTTP tunnel, and a Keep-Alive iframe host for modular static and local-service sub-workbenches.</sub>
+<sub>English summary: Personal Workbench V0.2 is a lightweight personal productivity host built with Python standard library and vanilla HTML/CSS/JS, featuring a 3-view Kanban board with a Standby lane, a unified Global AI engine, AI weekly task scheduling with preview/undo, an optional translucent rounded Windows desktop widget, 3-gate data-loss-protected cross-device sync with 40 rolling snapshots, a reverse HTTP tunnel, and a Keep-Alive iframe host for modular sub-workbenches.</sub>

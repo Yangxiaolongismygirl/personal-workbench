@@ -73,6 +73,9 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
+import ai_service  # noqa: E402
+import todo_ai_service  # noqa: E402
+
 
 SRC_DIR = os.path.join(ROOT, "src")
 MODULES_DIR = os.path.join(ROOT, "modules")
@@ -326,7 +329,7 @@ def start_local_module(mid):
 
 
 def ensure_autostart_modules():
-    """后台静默拉起配置了 autoStart=true 的本地子服务（如 X7 / 配置表自动更新）"""
+    """后台静默拉起配置了 autoStart=true 的本地子服务"""
     started_any = False
     for m in load_modules_raw():
         if not m.get("enabled", True) or not m.get("autoStart") or m.get("type") != "local-service":
@@ -352,10 +355,10 @@ def ensure_autostart_modules():
             pass
 
 
-# ---------------- 子工作台同源代理 + X7 主题统一注入 ----------------
+# ---------------- 子工作台同源代理 + 统一主题注入 ----------------
 
 UNIFIED_THEME_CSS = """<style id="wb-theme-unifier">
-/* 统一子工作台视觉为 X7 英雄配置工作台标准 */
+/* 统一子工作台视觉为主工作台浅紫粉标准 */
 :root {
   color-scheme: light !important;
   --bg: #f5f4fa !important;
@@ -784,6 +787,303 @@ def deploy_frontend_to_cloud():
     return 1
 
 
+# ---------------- 桌面悬浮组件管理（desktop_widget.py） ----------------
+
+WIDGET_SCRIPT = os.path.join(ROOT, "desktop_widget.py")
+WIDGET_CONFIG_FILE = os.path.join(ROOT, "desktop_widget_config.json")
+WIDGET_PID_FILE = os.path.join(ROOT, "logs", "desktop_widget.pid")
+WIDGET_DEFAULT_CFG = {
+    "enabled": False,
+    "bgColor": "#f7f4ff",
+    "accentColor": "#6a4ae8",
+    "opacity": 0.86,
+    "alwaysOnTop": False,
+    "x": None,
+    "y": None,
+    "width": 356,
+    "height": 580,
+    "showDone": True,
+}
+_WIDGET_LOCK = threading.Lock()
+
+
+def _read_widget_config():
+    cfg = dict(WIDGET_DEFAULT_CFG)
+    if os.path.exists(WIDGET_CONFIG_FILE):
+        try:
+            with open(WIDGET_CONFIG_FILE, "r", encoding="utf-8") as f:
+                raw = json.load(f)
+            if isinstance(raw, dict):
+                cfg.update(raw)
+        except Exception:
+            pass
+    try:
+        cfg["opacity"] = max(0.30, min(1.0, float(cfg.get("opacity", 0.86))))
+    except (TypeError, ValueError):
+        cfg["opacity"] = 0.86
+    cfg["alwaysOnTop"] = bool(cfg.get("alwaysOnTop", False))
+    cfg["showDone"] = bool(cfg.get("showDone", True))
+    cfg["enabled"] = bool(cfg.get("enabled", False))
+    return cfg
+
+
+def _save_widget_config(patch):
+    with _WIDGET_LOCK:
+        cfg = _read_widget_config()
+        if isinstance(patch, dict):
+            for k in WIDGET_DEFAULT_CFG:
+                if k in patch:
+                    cfg[k] = patch[k]
+        try:
+            cfg["opacity"] = max(0.30, min(1.0, float(cfg.get("opacity", 0.86))))
+        except (TypeError, ValueError):
+            cfg["opacity"] = 0.86
+        cfg["alwaysOnTop"] = bool(cfg.get("alwaysOnTop", False))
+        cfg["showDone"] = bool(cfg.get("showDone", True))
+        cfg["enabled"] = bool(cfg.get("enabled", False))
+        tmp = WIDGET_CONFIG_FILE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(cfg, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, WIDGET_CONFIG_FILE)
+        return cfg
+
+
+def _pid_alive(pid):
+    try:
+        pid = int(pid)
+        if pid <= 0:
+            return False
+        if os.name == "nt":
+            import ctypes
+            PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+            h = ctypes.windll.kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+            if not h:
+                return False
+            code = ctypes.c_ulong()
+            ctypes.windll.kernel32.GetExitCodeProcess(h, ctypes.byref(code))
+            ctypes.windll.kernel32.CloseHandle(h)
+            return code.value == 259  # STILL_ACTIVE
+        os.kill(pid, 0)
+        return True
+    except Exception:
+        return False
+
+
+def _get_widget_pid():
+    if not os.path.exists(WIDGET_PID_FILE):
+        return None
+    try:
+        with open(WIDGET_PID_FILE, "r", encoding="utf-8") as f:
+            pid = int(f.read().strip())
+        if _pid_alive(pid):
+            return pid
+    except Exception:
+        pass
+    return None
+
+
+def _is_widget_running():
+    return _get_widget_pid() is not None
+
+
+def _get_widget_status():
+    return {
+        "ok": True,
+        "running": _is_widget_running(),
+        "pid": _get_widget_pid(),
+        "config": _read_widget_config(),
+    }
+
+
+def _start_widget():
+    if not os.path.isfile(WIDGET_SCRIPT):
+        return {"ok": False, "error": "找不到 desktop_widget.py"}
+    _save_widget_config({"enabled": True})
+    if _is_widget_running():
+        return {"ok": True, "alreadyRunning": True, "message": "桌面组件已在运行", "status": _get_widget_status()}
+
+    pyw = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+    exe = pyw if os.path.isfile(pyw) else sys.executable
+    server_url = "http://%s:%d" % (RUNTIME.get("host") or "127.0.0.1", int(RUNTIME.get("port") or 8088))
+    cmd = [exe, WIDGET_SCRIPT, "--server-url", server_url]
+    kw = {
+        "cwd": ROOT,
+        "stdout": subprocess.DEVNULL,
+        "stderr": subprocess.DEVNULL,
+    }
+    if os.name == "nt":
+        kw["creationflags"] = 0x00000008 | 0x00000200 | 0x08000000  # DETACHED | NEW_GROUP | NO_WINDOW
+    try:
+        subprocess.Popen(cmd, **kw)
+        for _ in range(12):
+            time.sleep(0.25)
+            if _is_widget_running():
+                break
+        return {"ok": True, "message": "桌面组件已启动", "status": _get_widget_status()}
+    except Exception as e:
+        return {"ok": False, "error": "启动桌面组件失败：%s" % e}
+
+
+def _stop_widget(keep_enabled=False):
+    if not keep_enabled:
+        _save_widget_config({"enabled": False})
+    pid = _get_widget_pid()
+    if pid:
+        try:
+            if os.name == "nt":
+                subprocess.run(
+                    ["taskkill", "/PID", str(pid), "/T", "/F"],
+                    capture_output=True, timeout=8, creationflags=0x08000000,
+                )
+            else:
+                os.kill(pid, 15)
+        except Exception:
+            pass
+    try:
+        if os.path.exists(WIDGET_PID_FILE):
+            os.remove(WIDGET_PID_FILE)
+    except Exception:
+        pass
+    return {"ok": True, "message": "桌面组件已关闭", "status": _get_widget_status()}
+
+
+def _fetch_current_workbench_state():
+    if RUNTIME["mode"] == "local":
+        with LOCK:
+            return {
+                "ok": True,
+                "rev": int(STATE.get("rev", 0)),
+                "hash": STATE.get("hash") or digest(STATE.get("data")),
+                "data": json.loads(json.dumps(STATE.get("data") or {"v": 2, "cards": []})),
+            }
+    code, raw, _ = upstream_request("GET", "/api/state?t=%d" % int(time.time() * 1000), timeout=8)
+    if code != 200:
+        return {"ok": False, "error": "无法读取工作台状态 (HTTP %d)" % code}
+    try:
+        obj = json.loads(raw.decode("utf-8", "replace"))
+        return {
+            "ok": True,
+            "rev": int(obj.get("rev", 0)),
+            "hash": obj.get("hash") or "",
+            "data": obj.get("data") or {"v": 2, "cards": []},
+        }
+    except Exception as e:
+        return {"ok": False, "error": "解析工作台状态失败：%s" % e}
+
+
+def _save_workbench_state(data, base_rev, base_hash, client="desktop-widget"):
+    if RUNTIME["mode"] == "local":
+        with LOCK:
+            cur_rev = int(STATE.get("rev", 0))
+            snapshot_local()
+            STATE["rev"] = cur_rev + 1
+            STATE["data"] = data
+            STATE["updatedAt"] = int(time.time() * 1000)
+            STATE["client"] = client
+            STATE["hash"] = digest(data)
+            save_local_state()
+            return 200, {"rev": STATE["rev"], "hash": STATE["hash"]}
+    payload = json.dumps({
+        "data": data,
+        "baseRev": int(base_rev),
+        "baseHash": str(base_hash or ""),
+        "client": client,
+    }, ensure_ascii=False).encode("utf-8")
+    code, raw, _ = upstream_request("PUT", "/api/state", body=payload, content_type="application/json; charset=utf-8", timeout=10)
+    try:
+        return code, json.loads(raw.decode("utf-8", "replace"))
+    except Exception:
+        return code, {"raw": raw.decode("utf-8", "replace")[:200]}
+
+
+def _build_widget_today_from_data(data):
+    import datetime as _dt
+    now = _dt.datetime.now()
+    wd_names = ["一", "二", "三", "四", "五", "六", "日"]
+    py_wd = now.weekday()  # Mon=0..Sun=6
+    tk = str(py_wd + 1) if py_wd <= 4 else ""
+
+    slots = {"morning": [], "afternoon": [], "evening": [], "afterwork": [], "backlog": []}
+    cards = (data or {}).get("cards") or []
+    for c in cards:
+        if not isinstance(c, dict):
+            continue
+        days = c.get("days") or []
+        if not isinstance(days, list):
+            days = []
+        if "standby" in days:
+            continue
+        valid_days = [str(d) for d in days if str(d) in ("1", "2", "3", "4", "5")]
+        if tk and valid_days and tk not in valid_days:
+            continue
+        slot = str(c.get("slot") or "")
+        if slot not in ("morning", "afternoon", "evening", "afterwork"):
+            slot = "backlog"
+        dur = str(c.get("dur") or "").strip()
+        if dur and not re.search(r"[小时分钟hmHM]", dur):
+            try:
+                num = float(dur)
+                dur = ("%g分" % num) if num >= 10 else ("%gh" % num)
+            except ValueError:
+                pass
+        slots[slot].append({
+            "id": str(c.get("id") or ""),
+            "title": str(c.get("title") or ""),
+            "status": str(c.get("status") or "todo"),
+            "prio": str(c.get("prio") or "mid"),
+            "tag": str(c.get("tag") or ""),
+            "dur": dur,
+        })
+
+    return {
+        "ok": True,
+        "dateLabel": "%d月%d日 · 周%s" % (now.month, now.day, wd_names[py_wd]),
+        "syncedAt": now.strftime("%H:%M:%S"),
+        "slots": slots,
+    }
+
+
+def _get_widget_today():
+    st = _fetch_current_workbench_state()
+    if not st.get("ok"):
+        return st
+    return _build_widget_today_from_data(st.get("data"))
+
+
+def _update_widget_card_status(card_id, new_status):
+    import datetime as _dt
+    if new_status not in ("todo", "doing", "paused", "done"):
+        return {"ok": False, "error": "无效的状态值"}
+    cid = str(card_id or "")
+    for attempt in range(2):
+        st = _fetch_current_workbench_state()
+        if not st.get("ok"):
+            return st
+        data = st["data"]
+        cards = data.get("cards") or []
+        hit = None
+        for c in cards:
+            if isinstance(c, dict) and str(c.get("id")) == cid:
+                hit = c
+                break
+        if hit is None:
+            return {"ok": False, "error": "未找到该任务卡片（可能已被删除）"}
+        was = hit.get("status") or "todo"
+        hit["status"] = new_status
+        if new_status == "done":
+            if was != "done":
+                hit["prevStatus"] = was
+            hit["doneAt"] = _dt.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        else:
+            hit["doneAt"] = ""
+        code, resp = _save_workbench_state(data, st["rev"], st["hash"], client="desktop-widget")
+        if code == 200:
+            return _build_widget_today_from_data(data)
+        if code != 409 or attempt == 1:
+            return {"ok": False, "error": resp.get("message") or ("保存失败 HTTP %d" % code)}
+    return {"ok": False, "error": "状态保存冲突，请重试"}
+
+
 # ---------------- 后台反向隧道客户端（供外网跨端访问本机工作台） ----------------
 
 def handle_tunnel_request(req_obj):
@@ -934,7 +1234,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def log_message(self, fmt, *args):
         msg = fmt % args
-        if any(k in msg for k in ("/api/local-info", "/m/autosync/api/state", "/api/state?t=")):
+        if any(k in msg for k in ("/api/local-info", "/api/state?t=", "/api/widget/today")):
             return
         print("[%s] %s - %s" % (RUNTIME["mode"], self.address_string(), msg), flush=True)
 
@@ -1067,6 +1367,18 @@ class Handler(BaseHTTPRequestHandler):
                 "tunnel": TUNNEL_STATUS,
                 "modules": get_modules_status_list(for_remote=False),
             })
+
+        if path == "/api/ai/config":
+            return self._json(200, {"ok": True, "config": ai_service.get_config(mask_secret=True)})
+
+        if path == "/api/widget/status":
+            return self._json(200, _get_widget_status())
+
+        if path == "/api/widget/config":
+            return self._json(200, {"ok": True, "config": _read_widget_config(), "running": _is_widget_running()})
+
+        if path == "/api/widget/today":
+            return self._json(200, _get_widget_today())
 
 
         if path == "/api/health":
@@ -1242,12 +1554,14 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(st, raw, ctype, extra_headers=extra)
 
         if path == "/api/local-shutdown":
+            self._read_body()
             self._json(200, {"ok": True, "message": "服务即将关闭"})
             threading.Timer(0.15, self.server.shutdown).start()
             return
 
         m_start = re.match(r"^/api/modules/([^/]+)/start$", path)
         if m_start:
+            self._read_body()
             res = start_local_module(m_start.group(1))
             return self._json(200 if res.get("ok") else 400, res)
 
@@ -1264,6 +1578,53 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, {"ok": True, "modules": get_modules_status_list(for_remote=False)})
             except Exception as e:
                 return self._json(400, {"error": str(e)})
+
+        if path == "/api/ai/config":
+            try:
+                j = json.loads(self._read_body().decode("utf-8"))
+            except Exception:
+                j = {}
+            res = ai_service.save_config(j.get("config") or j)
+            return self._json(200 if res.get("ok") else 400, res)
+
+        if path == "/api/ai/test":
+            try:
+                j = json.loads(self._read_body().decode("utf-8"))
+            except Exception:
+                j = {}
+            return self._json(200, ai_service.test_ai_connection(j.get("config") or j))
+
+        if path == "/api/ai/schedule":
+            try:
+                j = json.loads(self._read_body().decode("utf-8"))
+            except Exception:
+                j = {}
+            return self._json(200, todo_ai_service.plan_weekly_schedule(j.get("cards") or [], today_weekday=j.get("todayWeekday")))
+
+        if path == "/api/widget/start":
+            self._read_body()
+            res = _start_widget()
+            return self._json(200 if res.get("ok") else 400, res)
+
+        if path == "/api/widget/stop":
+            self._read_body()
+            return self._json(200, _stop_widget(keep_enabled=False))
+
+        if path == "/api/widget/config":
+            try:
+                j = json.loads(self._read_body().decode("utf-8"))
+            except Exception:
+                j = {}
+            cfg = _save_widget_config(j.get("config") or j)
+            return self._json(200, {"ok": True, "config": cfg, "running": _is_widget_running()})
+
+        if path == "/api/widget/card-status":
+            try:
+                j = json.loads(self._read_body().decode("utf-8"))
+            except Exception:
+                j = {}
+            res = _update_widget_card_status(j.get("id"), j.get("status"))
+            return self._json(200 if res.get("ok") else 400, res)
 
 
         if RUNTIME["mode"] == "proxy" and path.startswith("/api/"):
@@ -1296,6 +1657,16 @@ class Handler(BaseHTTPRequestHandler):
             STATE["hash"] = digest(STATE["data"])
             save_local_state()
             return self._json(200, {"rev": STATE["rev"], "hash": STATE["hash"], "data": STATE["data"], "name": name})
+
+    def do_DELETE(self):
+        m_proxy = re.match(r"^/m/([^/]+)(/.*)?$", self.path)
+        if m_proxy:
+            mid = m_proxy.group(1)
+            sub_path = m_proxy.group(2) or "/"
+            raw_body = self._read_body()
+            st, raw, ctype, extra = proxy_to_module(mid, "DELETE", sub_path, body=raw_body, req_headers=self.headers, is_remote=False)
+            return self._send(st, raw, ctype, extra_headers=extra)
+        return self._json(404, {"error": "not found"})
 
 
 # ---------------- 浏览器启动与单实例检测 ----------------
@@ -1363,6 +1734,7 @@ def main():
             except Exception:
                 pass
         if stopped:
+            _stop_widget(keep_enabled=True)
             print("[stop] 已优雅停止端口 %s 上的本地工作台服务。" % stopped, flush=True)
         else:
             print("[stop] 当前没有检测到正在运行的本地工作台服务。", flush=True)
@@ -1410,6 +1782,8 @@ def main():
 
     # 后台自动拉起 autoStart=true 的子工作台（不阻塞主界面启动）
     threading.Thread(target=ensure_autostart_modules, daemon=True).start()
+    if _read_widget_config().get("enabled"):
+        threading.Timer(1.5, _start_widget).start()
 
     try:
         srv = ThreadingHTTPServer((RUNTIME["host"], port), Handler)
