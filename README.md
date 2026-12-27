@@ -44,6 +44,8 @@
 
 针对本机同时使用多个 AI 编码客户端（Harness）需要频繁切窗口、重复建会话、无法统一协作的问题，「概览」页签内建了一套**由个人工作台中台统一调度与转接**的 Meta-Harness Hub：
 
+<img src="docs/images/hub-overview.png" width="760" alt="多 Harness 统一中控台主界面">
+
 #### 1. 四端适配器能力总览
 
 | Harness | 接入方式 | 动态模型 / 权限读取 | 思维链与步骤回读 | 客户端侧栏 / 归档同步 |
@@ -52,6 +54,8 @@
 | **WorkBuddy** | 官方内嵌 CLI (`codebuddy-lite-wb.mjs`) + `stream-json` | ✅ `models.json`（置顶标注 `✓ 直连可用`）+ `acc-product-config-v3`（标注 `需 CLI /login`） | ✅ `projects/*/*.jsonl` | ✅ 自动写入 `~/.workbuddy/workbuddy.db` `sessions` 表（桌面侧栏可见），归档仅中台生效 |
 | **DSH（DeepSeek Harness）** | 官方无头 CLI (`--profile headless --json`) + 动态 `--patch` 注入 | ✅ 动态解析 `cordis.patch.yml`（支持自定义中转 provider 与 `apiKeyEnv`） | ✅ `session.v4.jsonl.zstd` 批量解压读取 `reasoning` | ✅ 自动注册 `~/.dsh/storages/workspace.json` 工作区/分组与双向同步归档 |
 | **WorkBuddy AI** | 复用 `CodeBuddyFamilyAdapter` 共享基类 | ✅ 同 WorkBuddy | ✅ `projects/*/*.jsonl` | ✅ 自动写入 `~/.workbuddy-ai/workbuddy.db`，归档仅中台生效 |
+
+<img src="docs/images/hub-relay-architecture.png" width="760" alt="多 Harness 中控台与中台转接（Hub-Relay）架构图">
 
 #### 2. 单 Harness 会话体验
 
@@ -63,6 +67,8 @@
 #### 3. 跨 Harness Swarm 协作与中台转接协议（Hub-Relay）
 
 各客户端内置的团队通信工具互相隔离，因此本项目采用**中台统一转接（Hub-Relay）架构**：
+
+<img src="docs/images/hub-swarm-canvas.png" width="760" alt="跨 Harness Swarm 可视化协作工作流画板">
 
 - **可视化协作画板**：支持 `A` 设定总目标 → `B` 配置多角色花名册（独立 Harness / 模型 / 模式 / 权限 / 子代理开关）→ `C` 拖拽节点、磁吸连线、缩放画板（支持 `Ctrl+滚轮`）、双击删线、人工确认门禁（`gate`）与 **`↺ 打回修改` 受控回环**（可设最大轮数，超限转人工）；画板操作保持滚动位置不回顶。
 - **中台转接协议与 `[转接@角色名]`**：中台自动为每个角色注入协作协议、全员花名册与专属入站收件箱（`inbox`），并在正文出现 `[转接@角色名]` 时自动续接唤醒目标角色原会话（带 `relay_only_nodes` 防重复扇出与单对上限 2 次防死循环）。
@@ -312,4 +318,4 @@ python local_server.py --mode proxy --port 8088 --open
 
 ---
 
-<sub>English summary: Personal Workbench V0.2 is a lightweight personal productivity host built with Python standard library and vanilla HTML/CSS/JS, featuring a 3-view Kanban board with a Standby lane, a unified Global AI engine, AI weekly task scheduling with preview/undo, an optional translucent rounded Windows desktop widget, 3-gate data-loss-protected cross-device sync with 40 rolling snapshots, a reverse HTTP tunnel, and a Keep-Alive iframe host for modular sub-workbenches.</sub>
+<sub>English summary: Personal Workbench V0.3 is a lightweight personal productivity host built with Python standard library and vanilla HTML/CSS/JS, featuring a Meta-Harness Hub with 4-harness adapters and Hub-Relay cross-harness Swarm workflow collaboration, a 3-view Kanban board with a Standby lane, a unified Global AI engine, AI weekly task scheduling with preview/undo, an optional translucent rounded Windows desktop widget, 3-gate data-loss-protected cross-device sync with 40 rolling snapshots, a reverse HTTP tunnel, and a Keep-Alive iframe host for modular sub-workbenches.</sub>
