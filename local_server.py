@@ -75,6 +75,7 @@ if ROOT not in sys.path:
 
 import ai_service  # noqa: E402
 import todo_ai_service  # noqa: E402
+import harness_hub_service  # noqa: E402
 
 
 SRC_DIR = os.path.join(ROOT, "src")
@@ -1084,6 +1085,85 @@ def _update_widget_card_status(card_id, new_status):
     return {"ok": False, "error": "状态保存冲突，请重试"}
 
 
+
+def dispatch_hub_api(method, full_path, body_bytes=b""):
+    parsed = urllib.parse.urlsplit(full_path)
+    clean_path = parsed.path
+    qs = urllib.parse.parse_qs(parsed.query)
+
+    if method == "GET":
+        if clean_path == "/api/hub/overview":
+            return 200, harness_hub_service.get_overview()
+        if clean_path == "/api/hub/config":
+            return 200, harness_hub_service.get_config_panel_state()
+        if clean_path == "/api/hub/task":
+            tid = (qs.get("id") or [""])[0]
+            ref = (qs.get("refresh") or ["1"])[0] not in ("0", "false", "no")
+            res = harness_hub_service.get_task_detail(tid, refresh=ref)
+            return (200 if res.get("ok") else 404), res
+        if clean_path == "/api/hub/artifact":
+            ap = (qs.get("path") or [""])[0]
+            res = harness_hub_service.read_artifact(ap)
+            return (200 if res.get("ok") else 400), res
+        return 404, {"ok": False, "error": "not found"}
+
+    if method == "POST":
+        try:
+            j = json.loads(body_bytes.decode("utf-8")) if body_bytes else {}
+        except Exception:
+            j = {}
+        if clean_path == "/api/hub/config":
+            return 200, harness_hub_service.save_config(j.get("config") or j)
+        if clean_path == "/api/hub/projects/save":
+            res = harness_hub_service.save_project(j.get("name") or "", j.get("path") or "")
+            return (200 if res.get("ok") else 400), res
+        if clean_path == "/api/hub/wake":
+            res = harness_hub_service.wake_harness(j.get("harness") or "", j.get("sessionId") or "")
+            return (200 if res.get("ok") else 400), res
+        if clean_path == "/api/hub/tasks/create":
+            res = harness_hub_service.create_single_task(j)
+            return (200 if res.get("ok") else 400), res
+        if clean_path == "/api/hub/tasks/import":
+            res = harness_hub_service.import_native_session(j.get("harness") or "antigravity", j.get("sessionId") or "")
+            return (200 if res.get("ok") else 400), res
+        if clean_path == "/api/hub/tasks/model":
+            res = harness_hub_service.update_task_model(
+                j.get("taskId") or "",
+                j.get("model") or "",
+            )
+            return (200 if res.get("ok") else 400), res
+        if clean_path == "/api/hub/tasks/send":
+            res = harness_hub_service.send_task_message(
+                j.get("taskId") or "",
+                j.get("text") or "",
+                attachments=j.get("attachments"),
+                model=j.get("model") or "",
+            )
+            return (200 if res.get("ok") else 400), res
+        if clean_path == "/api/hub/attachments/upload":
+            res = harness_hub_service.save_attachment(
+                j.get("name") or "",
+                j.get("mime") or "",
+                j.get("dataB64") or "",
+            )
+            return (200 if res.get("ok") else 400), res
+        if clean_path == "/api/hub/tasks/archive":
+            res = harness_hub_service.archive_task(j.get("taskId") or "", archived=bool(j.get("archived", True)))
+            return (200 if res.get("ok") else 400), res
+        if clean_path == "/api/hub/collab/plan":
+            res = harness_hub_service.plan_collab(j.get("goal") or "", j.get("projectId") or "")
+            return (200 if res.get("ok") else 400), res
+        if clean_path == "/api/hub/collab/start":
+            res = harness_hub_service.start_collab(j)
+            return (200 if res.get("ok") else 400), res
+        if clean_path == "/api/hub/collab/gate":
+            res = harness_hub_service.resume_collab_gate(j.get("taskId") or "", j.get("nodeId") or "")
+            return (200 if res.get("ok") else 400), res
+        return 404, {"ok": False, "error": "not found"}
+
+    return 405, {"ok": False, "error": "method not allowed"}
+
+
 # ---------------- 后台反向隧道客户端（供外网跨端访问本机工作台） ----------------
 
 def handle_tunnel_request(req_obj):
@@ -1106,6 +1186,20 @@ def handle_tunnel_request(req_obj):
         res = start_local_module(m_start.group(1))
         return 200 if res.get("ok") else 400, json.dumps(res, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8", {}
 
+
+    # 2.5 /api/hub/attachments/... & /api/hub/...（多 Harness 中控台透传）
+    if clean_path.startswith("/api/hub/attachments/") and method == "GET":
+        rel = urllib.parse.unquote(clean_path[len("/api/hub/attachments/"):])
+        info = harness_hub_service.get_attachment_file(rel)
+        if not info.get("ok"):
+            return int(info.get("status") or 404), json.dumps(info, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8", {}
+        with open(info["path"], "rb") as fb:
+            raw_b = fb.read()
+        return 200, raw_b, info.get("mime") or "application/octet-stream", {}
+
+    if clean_path.startswith("/api/hub/"):
+        code, res = dispatch_hub_api(method, path, body_bytes=body)
+        return code, json.dumps(res, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8", {}
 
     # 3. /m/<id>/...
     m = re.match(r"^/m/([^/]+)(/.*)?$", path)
@@ -1380,6 +1474,19 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/widget/today":
             return self._json(200, _get_widget_today())
 
+        if path.startswith("/api/hub/attachments/"):
+            rel = urllib.parse.unquote(path[len("/api/hub/attachments/"):])
+            info = harness_hub_service.get_attachment_file(rel)
+            if not info.get("ok"):
+                return self._json(int(info.get("status") or 404), info)
+            with open(info["path"], "rb") as fb:
+                raw_b = fb.read()
+            return self._send(200, raw_b, info.get("mime") or "application/octet-stream")
+
+        if path.startswith("/api/hub/"):
+            code, res = dispatch_hub_api("GET", self.path)
+            return self._json(code, res)
+
 
         if path == "/api/health":
             if RUNTIME["mode"] == "local":
@@ -1625,6 +1732,11 @@ class Handler(BaseHTTPRequestHandler):
                 j = {}
             res = _update_widget_card_status(j.get("id"), j.get("status"))
             return self._json(200 if res.get("ok") else 400, res)
+
+        if path.startswith("/api/hub/"):
+            code, res = dispatch_hub_api("POST", self.path, body_bytes=self._read_body())
+            return self._json(code, res)
+
 
 
         if RUNTIME["mode"] == "proxy" and path.startswith("/api/"):

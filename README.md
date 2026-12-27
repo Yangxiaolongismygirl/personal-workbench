@@ -1,10 +1,10 @@
 # Personal Workbench（个人工作台）
 
-轻量级**个人工作台主干**，集成了概览与三视图待办看板、三道防丢数据闸跨端同步、HTTP 反向隧道以及模块化子工作台宿主。全部前后端代码基于 Python 3.10+ 标准库与原生 HTML/CSS/JS 构建，零第三方依赖、无需打包构建步骤；本仓库仅包含工作台核心主干及一个静态示例模块（番茄专注钟），私有外接子工作台可通过本地扩展目录或配置文件自行挂载。
+轻量级**个人工作台主干**，集成了**多 Harness 统一中控台（Meta-Harness Hub）**、三视图待办看板、全局 AI 智能排期、Windows 半透明圆角桌面组件、三道防丢数据闸跨端同步、HTTP 反向隧道以及模块化子工作台宿主。全部前后端代码基于 Python 3.10+ 标准库与原生 HTML/CSS/JS 构建，零第三方依赖、无需打包构建步骤；本仓库仅包含工作台核心主干及一个静态示例模块（番茄专注钟），私有外接子工作台可通过本地扩展目录或配置文件自行挂载。
 
 <img src="docs/images/hero-board.png" width="760" alt="个人工作台四列看板主界面">
 
-> 版本：V0.2 ｜ 运行环境：Windows 10 / 11（本地服务，兼容 Linux / macOS 直接运行 Python；可选安装 `pywebview` 启用半透明桌面组件），跨端浏览器访问；核心主干仅依赖 Python 3.10+ 标准库，无 Node 构建。
+> 版本：V0.3 ｜ 运行环境：Windows 10 / 11（本地服务，兼容 Linux / macOS 直接运行 Python；可选安装 `pywebview` 启用半透明桌面组件），跨端浏览器访问；核心主干仅依赖 Python 3.10+ 标准库，无 Node 构建。
 
 ---
 
@@ -23,9 +23,11 @@
 
 | 组件 | 职责 | 关键文件 |
 | --- | --- | --- |
-| 前端主壳 | 概览、三视图待办看板、全局 AI 设置、AI 分配预览与桌面组件控制、Keep-Alive 模块宿主 | [`src/工作台.html`](src/工作台.html) |
+| 前端主壳 | **多 Harness 统一中控台（概览页）**、三视图待办看板、全局 AI 设置、AI 分配预览与桌面组件控制、Keep-Alive 模块宿主 | [`src/工作台.html`](src/工作台.html) |
 | 前端同步桥 | 首拉只读闸、本地变更节流推送、冲突判定与手动确认弹窗 | [`src/_sync.js`](src/_sync.js) |
-| 本地双模式引擎 | `local`（8099 本地隔离）/ `proxy`（8088 云端代理 + 反代 + 隧道客户端 + 一键发布 + `/api/ai/*` & `/api/widget/*`） | [`local_server.py`](local_server.py) |
+| 本地双模式引擎 | `local`（8099 本地隔离）/ `proxy`（8088 云端代理 + 反代 + 隧道客户端 + 一键发布 + `/api/ai/*` & `/api/widget/*` & `/api/hub/*`） | [`local_server.py`](local_server.py) |
+| 多 Harness 中控台服务 | 统一调度 4 端本机 Harness、项目/分组映射、富文本附件上传与安全预览、Swarm 中台转接工作流执行器 | [`harness_hub_service.py`](harness_hub_service.py) |
+| Harness 适配器层 | 按客户端各自公开接口/CLI 封装的独立适配器（Antigravity / WorkBuddy / DSH / WorkBuddy AI） | [`harness_adapters/`](harness_adapters/) |
 | 全局 AI 引擎 | 统一管理 OpenAI 兼容 / Anthropic / Gemini 协议配置、代理自动绕过与连通性测试 | [`ai_service.py`](ai_service.py) |
 | 智能排期引擎 | 按 `1:1:1:1:0.5`（周一～周五）与 `2:3:3`（上午/下午/晚上）预排未分配卡片，含规则兜底 | [`todo_ai_service.py`](todo_ai_service.py) |
 | 桌面悬浮组件 | Windows 10/11 原生无边框半透明圆角今日待办小组件（支持拖拽、缩放、置底/置顶与状态回写） | [`desktop_widget.py`](desktop_widget.py) |
@@ -37,6 +39,43 @@
 ---
 
 ## 功能
+
+### 多 Harness 统一中控台（Meta-Harness Hub · 概览页）
+
+针对本机同时使用多个 AI 编码客户端（Harness）需要频繁切窗口、重复建会话、无法统一协作的问题，「概览」页签内建了一套**由个人工作台中台统一调度与转接**的 Meta-Harness Hub：
+
+#### 1. 四端适配器能力总览
+
+| Harness | 接入方式 | 动态模型 / 权限读取 | 思维链与步骤回读 | 客户端侧栏 / 归档同步 |
+| --- | --- | --- | --- | --- |
+| **Antigravity** | 官方 `ConversationService`（`CreateConversation` / `ListConversations` / `UpdateConversation`）+ 直调 `language_server.exe agentapi send-message` | ✅ 模型档位与权限选项 | ✅ 只读 `transcript.jsonl`（含 `thinking` 与中台 `SYSTEM_MESSAGE` 还原） | ✅ 双向同步归档（注：外部非 sidecar 续接追问在 Antigravity 桌面端按 `SYSTEM_MESSAGE` 处理） |
+| **WorkBuddy** | 官方内嵌 CLI (`codebuddy-lite-wb.mjs`) + `stream-json` | ✅ `models.json`（置顶标注 `✓ 直连可用`）+ `acc-product-config-v3`（标注 `需 CLI /login`） | ✅ `projects/*/*.jsonl` | ✅ 自动写入 `~/.workbuddy/workbuddy.db` `sessions` 表（桌面侧栏可见），归档仅中台生效 |
+| **DSH（DeepSeek Harness）** | 官方无头 CLI (`--profile headless --json`) + 动态 `--patch` 注入 | ✅ 动态解析 `cordis.patch.yml`（支持自定义中转 provider 与 `apiKeyEnv`） | ✅ `session.v4.jsonl.zstd` 批量解压读取 `reasoning` | ✅ 自动注册 `~/.dsh/storages/workspace.json` 工作区/分组与双向同步归档 |
+| **WorkBuddy AI** | 复用 `CodeBuddyFamilyAdapter` 共享基类 | ✅ 同 WorkBuddy | ✅ `projects/*/*.jsonl` | ✅ 自动写入 `~/.workbuddy-ai/workbuddy.db`，归档仅中台生效 |
+
+#### 2. 单 Harness 会话体验
+
+- **统一项目 / 分组映射**：中台创建一次分组，自动映射至 Antigravity `projectId`、CLI 工作目录 `cwd` 以及 DSH `workspace.json` 分组。
+- **富文本输入与拖拽附件**：支持 `contenteditable` 富文本（加粗/斜体/代码/列表/引用）、粘贴截图与多文件拖拽上传（`POST /api/hub/attachments/upload`，单文件上限 20 MB，带 `commonpath` 越权校验）。
+- **对话输入框内实时切模型**：单 Harness 聊天底部提供 `#hubCompModel` 模型下拉框（`POST /api/hub/tasks/model`），切换即持久化并在下次发送时生效。
+- **信息降噪与交互细节**：连续工具步骤自动聚合成 Turn 卡片、过滤内部噪声工具、支持 Markdown 正文渲染、气泡状态徽章统一靠右对齐、格式化本地时间戳、发送后立即清空输入框；切页或后台刷新自动保持滚动位置；已归档任务仅在「已归档」页签下显示。
+
+#### 3. 跨 Harness Swarm 协作与中台转接协议（Hub-Relay）
+
+各客户端内置的团队通信工具互相隔离，因此本项目采用**中台统一转接（Hub-Relay）架构**：
+
+- **可视化协作画板**：支持 `A` 设定总目标 → `B` 配置多角色花名册（独立 Harness / 模型 / 模式 / 权限 / 子代理开关）→ `C` 拖拽节点、磁吸连线、缩放画板（支持 `Ctrl+滚轮`）、双击删线、人工确认门禁（`gate`）与 **`↺ 打回修改` 受控回环**（可设最大轮数，超限转人工）；画板操作保持滚动位置不回顶。
+- **中台转接协议与 `[转接@角色名]`**：中台自动为每个角色注入协作协议、全员花名册与专属入站收件箱（`inbox`），并在正文出现 `[转接@角色名]` 时自动续接唤醒目标角色原会话（带 `relay_only_nodes` 防重复扇出与单对上限 2 次防死循环）。
+- **多分支汇聚与多轮追问**：未完成分支存在时延后 `end` 节点，全部结束后由 `@coordinator` 输出真实汇总；追问时输入 `@角色名` / `@handle` 定向派发给对应角色，不带 `@` 则发起新一轮完整协作；遇到 DSH 桌面端打开同一会话导致的写锁（`active write handle`）时，自动续建新会话并提示，确保协作不中断。
+
+#### 4. 本地直连配置与凭据隔离
+
+点击顶栏 `主 AI` 按钮打开配置弹窗（`GET/POST /api/hub/config`，含防浏览器自动填充保护）：
+- **Antigravity**：配置 `ANTIGRAVITY_LS_ADDRESS` 与 `ANTIGRAVITY_CSRF_TOKEN`（仅走官方环境变量或用户主动填写的配置，绝不隐式读取其他进程内存）。
+- **DSH Headless**：可选填写 `customApiKey`（自动注入到 `cordis.patch.yml` 中 `llm-pi-ai` 声明的 `apiKeyEnv` 环境变量）或 `deepseekApiKey`。
+- 所有中台凭据与状态保存在已加入 `.gitignore` 的 `harness_hub_config.json`、`harness_hub_state.json` 与 `hub_uploads/` 中，绝不上传至代码仓库。
+
+---
 
 ### 概览与三视图待办看板
 
@@ -209,6 +248,24 @@ python local_server.py --mode proxy --port 8088 --open
 
 ---
 
+## 版本更新记录（V0.3 vs V0.2）
+
+自 `V0.2`（`98da87c`）以来，工作台主干新增并完善了**多 Harness 统一中控台（Meta-Harness Hub）**：
+
+1. **新增四端 Harness 适配架构（[`harness_hub_service.py`](harness_hub_service.py)、[`harness_adapters/`](harness_adapters/)）**
+   - 原生接入 **Antigravity**（`ConversationService` + 直调 `language_server.exe agentapi`，绕过 Windows `.bat` 多行换行截断并还原 `SYSTEM_MESSAGE` 用户气泡）、**WorkBuddy**、**DSH（DeepSeek Harness）** 与 **WorkBuddy AI**。
+   - WorkBuddy / WorkBuddy AI CLI 会话自动同步写入各自 `workbuddy.db` `sessions` 表，桌面侧栏立即可见；`models.json` 自定义直连模型置顶标注 `✓ 直连可用`，云端模型标注 `需 CLI /login`；DSH 会话自动注册进 `~/.dsh/storages/workspace.json` 分组，并动态解析 `cordis.patch.yml` 中的自定义 provider 与 `apiKeyEnv`（支持 `DSH_INSTALL_DIR` 自动探测路径）。
+2. **新增单 Harness 现代交互与富文本体验（[`src/工作台.html`](src/工作台.html)、[`local_server.py`](local_server.py)）**
+   - 新增富文本输入框、粘贴截图与拖拽文件/图片上传（`/api/hub/attachments/upload`、`GET /api/hub/attachments/<rel>`）、对话输入框内实时切换模型（`POST /api/hub/tasks/model`）。
+   - 支持轮次聚合、内部工具噪声过滤、Markdown 渲染、时间戳格式化、气泡状态徽章右对齐、发送后立即清空输入框、保持滚动位置不跳顶，以及已归档任务仅在「已归档」页签下显示。
+3. **新增跨 Harness Swarm 协作与中台统一转接协议（Hub-Relay）**
+   - 内置可视化协作工作流画板（拖拽节点、磁吸连线、缩放、双击删线、人工门禁与 `↺ 打回修改` 受控回环，操作不回顶）。
+   - 落地中台统一转接协议与 `[转接@角色名]` 回传机制、多分支安全汇聚真实汇总、`@角色名` 定向追问与全局多轮追问；自动识别 DSH 会话独占写锁（`active write handle`）并续建新会话回退。
+4. **主 AI 配置弹窗与安全隔离优化**
+   - 新增轻量 `GET /api/hub/config`（避免等待四端全量探测），为敏感输入框加上防浏览器自动填充保护；新增 `/api/hub/*` 反向隧道透传；`.gitignore` 新增排除 `harness_hub_config.json`、`harness_hub_state.json`、`hub_uploads/`。
+
+---
+
 ## 版本更新记录（V0.2 vs V0.1）
 
 自 `V0.1`（`7f7e038`）以来，工作台主干新增并修复了以下核心能力：
@@ -239,7 +296,7 @@ python local_server.py --mode proxy --port 8088 --open
 
 - **零遥测、零外联上报**：除用户自行配置的 `cloud_url` 及主动启用的 AI 接口外，本地服务与前端页面不向任何第三方域名发起请求。
 - **本地优先与凭据隔离**：待办数据保存在本地 `dev_data/state.json` 或由用户自主部署的云端 `state.json`；自定义头像仅存放在当前浏览器的 `localStorage` 中。
-- **仓库清洁边界**：`.gitignore` 已默认排除 `config.local.json`、`modules.local.json`、`global_ai_config.json`、`desktop_widget_config.json`、`cloud/cloud_tokens.json`、`dev_data/`、`cloud_backups/`、`logs/` 与 `backup/`。
+- **仓库清洁边界**：`.gitignore` 已默认排除 `config.local.json`、`modules.local.json`、`global_ai_config.json`、`desktop_widget_config.json`、`harness_hub_config.json`、`harness_hub_state.json`、`hub_uploads/`、`cloud/cloud_tokens.json`、`dev_data/`、`cloud_backups/`、`logs/` 与 `backup/`。
 
 ---
 

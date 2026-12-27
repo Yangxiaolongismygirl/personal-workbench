@@ -4,10 +4,13 @@ modules.local.json
 cloud/cloud_tokens.json
 global_ai_config.json
 desktop_widget_config.json
+harness_hub_config.json
+harness_hub_state.json
 
 # 运行时数据、自动快照与日志
 dev_data/
 cloud_backups/
+hub_uploads/
 logs/
 state.json
 backup/
