@@ -1,6 +1,6 @@
 # Personal Workbench（个人工作台）
 
-轻量级**个人工作台主干**，集成了**多 Harness 统一中控台（Meta-Harness Hub）**、三视图待办看板、全局 AI 智能排期、Windows 半透明圆角桌面组件、三道防丢数据闸跨端同步、HTTP 反向隧道以及模块化子工作台宿主。全部前后端代码基于 Python 3.10+ 标准库与原生 HTML/CSS/JS 构建，零第三方依赖、无需打包构建步骤；本仓库仅包含工作台核心主干及一个静态示例模块（番茄专注钟），私有外接子工作台可通过本地扩展目录或配置文件自行挂载。
+轻量级**个人工作台主干**，集成了**多 Harness 统一中控台（Meta-Harness Hub）**、三视图待办看板、全局 AI 智能排期、Windows 半透明圆角桌面组件、三道防丢数据闸跨端同步、HTTP 反向隧道以及模块化子工作台宿主。对于同时使用多个 AI 编码客户端（Harness）的**复合 AI 使用者**，中控台提供单一统一入口向各端发送指令、切换模型、回看思维链并编排跨端协作，无需再手动反复切换客户端窗口。全部前后端代码基于 Python 3.10+ 标准库与原生 HTML/CSS/JS 构建，零第三方依赖、无需打包构建步骤；本仓库仅包含工作台核心主干及一个静态示例模块（番茄专注钟），私有外接子工作台可通过本地扩展目录或配置文件自行挂载。
 
 <img src="docs/images/hero-board.png" width="760" alt="个人工作台四列看板主界面">
 
@@ -42,7 +42,12 @@
 
 ### 多 Harness 统一中控台（Meta-Harness Hub · 概览页）
 
-针对本机同时使用多个 AI 编码客户端（Harness）需要频繁切窗口、重复建会话、无法统一协作的问题，「概览」页签内建了一套**由个人工作台中台统一调度与转接**的 Meta-Harness Hub：
+#### 为什么要做这个中台（核心动机）
+
+- **痛点**：**复合 AI 使用者**往往会同时维护多个 AI 编码客户端（Harness，如 Antigravity、WorkBuddy、DSH、WorkBuddy AI），按不同模型的擅长领域、速度与账号额度分工使用。过去每派发一个任务都必须**手动切换客户端窗口、重复选择项目目录与粘贴上下文**，历史会话与思维链也散落在各处，更无法让不同客户端之间自动协作。
+- **价值**：有了这个中台，就能**在一个统一入口给各个 Harness 直接发送指令、实时切换模型、查看完整思维链并双向同步归档，彻底告别手动切换客户端**；还可以按各端长板并行派发任务，或者通过可视化 Swarm 工作流画板让不同 Harness 自动接力（例如「实现 → 独立审核 → `↺ 打回修改` → 复审通过」）。
+
+「概览」页签内建了一套**由个人工作台中台统一调度与转接**的 Meta-Harness Hub：
 
 <img src="docs/images/hub-overview.png" width="760" alt="多 Harness 统一中控台主界面">
 
@@ -318,4 +323,4 @@ python local_server.py --mode proxy --port 8088 --open
 
 ---
 
-<sub>English summary: Personal Workbench V0.3 is a lightweight personal productivity host built with Python standard library and vanilla HTML/CSS/JS, featuring a Meta-Harness Hub with 4-harness adapters and Hub-Relay cross-harness Swarm workflow collaboration, a 3-view Kanban board with a Standby lane, a unified Global AI engine, AI weekly task scheduling with preview/undo, an optional translucent rounded Windows desktop widget, 3-gate data-loss-protected cross-device sync with 40 rolling snapshots, a reverse HTTP tunnel, and a Keep-Alive iframe host for modular sub-workbenches.</sub>
+<sub>English summary: Personal Workbench V0.3 is a lightweight personal productivity host built with Python standard library and vanilla HTML/CSS/JS. Built for power users who juggle multiple AI coding harnesses, its Meta-Harness Hub provides one unified command center to dispatch instructions across 4 harnesses without manually switching windows, switch models inline, inspect thinking chains, and orchestrate Hub-Relay Swarm workflows—alongside a 3-view Kanban board with a Standby lane, a unified Global AI engine, AI weekly task scheduling with preview/undo, an optional translucent rounded Windows desktop widget, 3-gate data-loss-protected cross-device sync with 40 rolling snapshots, a reverse HTTP tunnel, and a Keep-Alive iframe host for modular sub-workbenches.</sub>
