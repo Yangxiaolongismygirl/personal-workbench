@@ -314,7 +314,7 @@ python local_server.py --mode proxy --port 8088 --open
 
 ## 许可证
 
-基于 [MIT](LICENSE) 许可证开源。
+[MITNC-1.0（MIT + NO CLAUDE）](LICENSE)（`LicenseRef-MITNC-1.0`，源码可用许可证）。除明确排除的 Anthropic 及其关联方与 Claude 相关系统外，其余所有个人与组织均享有与 MIT 相同的免费使用、复制、修改、合并、发布、分发、再许可及商用权利，需保留版权声明与完整许可声明。
 
 ---
 
