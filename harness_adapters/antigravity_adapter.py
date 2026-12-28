@@ -21,7 +21,7 @@ import urllib.parse
 import urllib.request
 from typing import Any, Dict, List, Optional, Tuple
 
-from .base import BaseHarnessAdapter
+from .base import BaseHarnessAdapter, compact_turn_messages
 
 LOCAL_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
@@ -128,6 +128,64 @@ class AntigravityAdapter(BaseHarnessAdapter):
     def _summaries_db(self) -> str:
         return os.path.join(self._app_data_dir(), "conversation_summaries.db")
 
+    def _bridge_file(self) -> str:
+        return os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            "hub_antigravity_bridge.json",
+        )
+
+    def _bridge_call(
+        self,
+        method: str,
+        path: str,
+        payload: Optional[Dict[str, Any]] = None,
+        timeout: float = 12.0,
+    ) -> Tuple[bool, int, Any]:
+        bf = self._bridge_file()
+        if not os.path.isfile(bf):
+            return False, 0, {"offline": True, "error": "Sidecar bridge info file not found"}
+        try:
+            info = json.load(open(bf, "r", encoding="utf-8"))
+        except Exception as e:
+            return False, 0, {"offline": True, "error": f"读取 Sidecar 桥接文件失败：{e}"}
+        base_url = str(info.get("url") or "").rstrip("/")
+        btok = str(info.get("token") or "")
+        if not base_url or not btok:
+            return False, 0, {"offline": True, "error": "Sidecar 桥接信息不完整"}
+        data_bytes = None
+        headers = {
+            "X-Bridge-Token": btok,
+            "Accept-Encoding": "identity",
+        }
+        if payload is not None:
+            data_bytes = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+            headers["Content-Type"] = "application/json"
+        req = urllib.request.Request(
+            f"{base_url}{path}",
+            data=data_bytes,
+            headers=headers,
+            method=method.upper(),
+        )
+        try:
+            with LOCAL_OPENER.open(req, timeout=timeout) as resp:
+                raw = resp.read().decode("utf-8", "replace")
+                return True, resp.status, (json.loads(raw) if raw.strip() else {})
+        except urllib.error.HTTPError as e:
+            raw = e.read().decode("utf-8", "replace") if hasattr(e, "read") else ""
+            try:
+                data = json.loads(raw) if raw.strip() else {"error": f"HTTP {e.code}"}
+            except Exception:
+                data = {"error": raw[:280] or f"HTTP {e.code}"}
+            return False, e.code, data
+        except Exception as e:
+            return False, 0, {"offline": True, "error": str(e)}
+
+    def _bridge_health(self, timeout: float = 1.5) -> Optional[Dict[str, Any]]:
+        ok, code, data = self._bridge_call("GET", "/health", timeout=timeout)
+        if ok and code == 200 and isinstance(data, dict) and data.get("ok") and data.get("hasCsrf"):
+            return data
+        return None
+
     def _get_conn(self) -> Tuple[str, str, str]:
         """返回 (ls_address, csrf_token, source)。仅使用 env 或用户显式配置。"""
         env_addr = (os.environ.get("ANTIGRAVITY_LS_ADDRESS") or "").strip()
@@ -141,6 +199,19 @@ class AntigravityAdapter(BaseHarnessAdapter):
         return "", "", "none"
 
     def _rpc(self, method: str, payload: Dict[str, Any], timeout: int = 12) -> Tuple[bool, int, Any]:
+        # 优先走可选的官方 Sidecar 桥接（随 Antigravity 自动刷新 lsAddress / csrfToken）
+        if os.path.isfile(self._bridge_file()):
+            bok, bcode, bdata = self._bridge_call(
+                "POST",
+                "/rpc",
+                {"method": method, "payload": payload or {}, "timeoutMs": int(timeout) * 1000},
+                timeout=float(timeout) + 2.0,
+            )
+            if bok and bcode == 200 and isinstance(bdata, dict):
+                return bool(bdata.get("ok")), int(bdata.get("status") or 0), bdata.get("data") or {}
+            if not (isinstance(bdata, dict) and bdata.get("offline")):
+                return False, bcode, bdata
+
         addr, tok, _ = self._get_conn()
         if not addr or not tok:
             return False, 0, {"error": "Antigravity 本地 API 未绑定（缺少 lsAddress / csrfToken）"}
@@ -176,18 +247,34 @@ class AntigravityAdapter(BaseHarnessAdapter):
         running = self.is_process_running()
         addr, tok, src = self._get_conn()
         api_ok = False
+        bridge_ok = False
         detail = ""
-        if addr and tok:
+
+        health = self._bridge_health(timeout=1.5)
+        if health:
             ok, code, data = self._rpc("ListConversations", {"pageSize": 1}, timeout=3)
             if ok:
                 api_ok = True
-                detail = f"已直连 {addr}（来源：{src}）"
+                bridge_ok = True
+                src = "sidecar-bridge"
+                addr = str(health.get("lsAddress") or addr)
+                detail = f"已通过官方 Sidecar 桥接 {addr}（--as-user 真气泡 + 中途切模型）"
+            else:
+                detail = f"Sidecar 桥接在线但 RPC 失败：{data.get('error') or code}"
+
+        if not bridge_ok and addr and tok:
+            ok, code, data = self._rpc("ListConversations", {"pageSize": 1}, timeout=3)
+            if ok:
+                api_ok = True
+                detail = f"已直连 {addr}（来源：{src}）（未启用 Sidecar 桥接，追问按系统消息投递）"
             else:
                 detail = f"连接 {addr} 失败：{data.get('error') or code}"
-        else:
+        elif not bridge_ok and not detail:
             detail = "尚未绑定 lsAddress / csrfToken，当前可只读浏览本地会话与思维链"
 
-        if api_ok:
+        if api_ok and bridge_ok:
+            st_text = "原生直连在线 · 真气泡"
+        elif api_ok:
             st_text = "原生直连在线"
         elif running:
             st_text = "客户端运行中（只读）"
@@ -199,6 +286,7 @@ class AntigravityAdapter(BaseHarnessAdapter):
             "exePath": exe,
             "online": api_ok or running,
             "apiConnected": api_ok,
+            "bridgeConnected": bridge_ok,
             "connSource": src,
             "lsAddress": addr,
             "statusText": st_text,
@@ -412,6 +500,35 @@ class AntigravityAdapter(BaseHarnessAdapter):
         permission: str = "",
         title: str = "",
     ) -> Dict[str, Any]:
+        # 优先通过可选的官方 Sidecar 桥接器执行 --as-user（前端显示真实用户气泡并支持中途切模型）
+        if os.path.isfile(self._bridge_file()):
+            payload = {
+                "conversationId": session_id,
+                "prompt": prompt,
+                "model": _clean_model_for_api(model, mode) if model else "",
+                "fallbackModel": _alias_for_model(model) if model else "",
+            }
+            bok, bcode, bdata = self._bridge_call("POST", "/send-message", payload, timeout=50.0)
+            if bok and bcode == 200 and isinstance(bdata, dict):
+                if bdata.get("ok"):
+                    return {
+                        "ok": True,
+                        "sessionId": session_id,
+                        "response": bdata.get("response") or {},
+                        "syncedNative": True,
+                        "asUser": True,
+                        "modelUsed": bdata.get("modelUsed") or "",
+                    }
+                return {
+                    "ok": False,
+                    "error": str(bdata.get("error") or "Sidecar send-message --as-user 失败"),
+                }
+            if not (isinstance(bdata, dict) and bdata.get("offline")):
+                return {
+                    "ok": False,
+                    "error": str((bdata or {}).get("error") or f"Sidecar 桥接请求失败 (HTTP {bcode})"),
+                }
+
         addr, tok, _ = self._get_conn()
         if not addr or not tok:
             return {
@@ -463,7 +580,7 @@ class AntigravityAdapter(BaseHarnessAdapter):
         except Exception as e:
             return {"ok": False, "error": f"调用 agentapi send-message 失败：{e}"}
 
-    def _read_transcript(self, session_id: str, limit: int = 40) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    def _read_transcript(self, session_id: str, limit: int = 120) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
         brain_dir = os.path.join(self._app_data_dir(), "brain", session_id)
         tr_path = os.path.join(brain_dir, ".system_generated", "logs", "transcript.jsonl")
         tr_full_path = os.path.join(brain_dir, ".system_generated", "logs", "transcript_full.jsonl")
@@ -472,25 +589,31 @@ class AntigravityAdapter(BaseHarnessAdapter):
         if os.path.isfile(tr_path):
             full_map: Dict[int, Dict[str, Any]] = {}
             try:
-                with open(tr_path, "r", encoding="utf-8", errors="replace") as f:
-                    lines = f.readlines()[-180:]
                 need_full = []
                 parsed_lines = []
-                for ln in lines:
-                    ln = ln.strip()
-                    if not ln:
-                        continue
-                    try:
-                        o = json.loads(ln)
-                    except Exception:
-                        continue
-                    parsed_lines.append(o)
-                    if o.get("truncated_fields"):
-                        need_full.append(int(o.get("step_index", -1)))
+                with open(tr_path, "r", encoding="utf-8", errors="replace") as f:
+                    for ln in f:
+                        if "USER_INPUT" not in ln and "SYSTEM_MESSAGE" not in ln and "PLANNER_RESPONSE" not in ln:
+                            continue
+                        ln = ln.strip()
+                        if not ln:
+                            continue
+                        try:
+                            o = json.loads(ln)
+                        except Exception:
+                            continue
+                        t = o.get("type") or ""
+                        if t not in ("USER_INPUT", "SYSTEM_MESSAGE", "PLANNER_RESPONSE"):
+                            continue
+                        parsed_lines.append(o)
+                        if o.get("truncated_fields"):
+                            need_full.append(int(o.get("step_index", -1)))
                 if need_full and os.path.isfile(tr_full_path):
                     need_set = set(need_full)
                     with open(tr_full_path, "r", encoding="utf-8", errors="replace") as ff:
                         for ln in ff:
+                            if "USER_INPUT" not in ln and "SYSTEM_MESSAGE" not in ln and "PLANNER_RESPONSE" not in ln:
+                                continue
                             try:
                                 fo = json.loads(ln)
                             except Exception:
@@ -590,7 +713,7 @@ class AntigravityAdapter(BaseHarnessAdapter):
             except Exception:
                 pass
 
-        return messages[-limit:], artifacts[:20]
+        return compact_turn_messages(messages, max_turns=limit), artifacts[:20]
 
     def poll_status(self, session_id: str) -> Dict[str, Any]:
         sid = str(session_id or "").strip()
@@ -614,7 +737,7 @@ class AntigravityAdapter(BaseHarnessAdapter):
                 updated_at = str(st.get("updateTime") or "")
                 source = "rpc+transcript"
 
-        messages, artifacts = self._read_transcript(sid, limit=40)
+        messages, artifacts = self._read_transcript(sid, limit=120)
         return {
             "ok": True,
             "sessionId": sid,

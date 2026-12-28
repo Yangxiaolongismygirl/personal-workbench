@@ -13,6 +13,105 @@ import subprocess
 from typing import Any, Dict, List, Optional
 
 
+def compact_turn_messages(messages: List[Dict[str, Any]], max_turns: int = 120) -> List[Dict[str, Any]]:
+    """将连续的 assistant 中间步骤/思考聚合成单条 Turn 消息，避免长会话被尾部截断。"""
+    compacted: List[Dict[str, Any]] = []
+    cur: Optional[Dict[str, Any]] = None
+    cur_thinking_blocks: List[str] = []
+    cur_thinking_seen = set()
+    cur_steps: List[Dict[str, Any]] = []
+    cur_texts: List[str] = []
+
+    def _flush() -> None:
+        nonlocal cur, cur_thinking_blocks, cur_thinking_seen, cur_steps, cur_texts
+        if not cur:
+            return
+        blocks = cur_thinking_blocks[-20:]
+        cur["thinkingBlocks"] = blocks
+        cur["thinking"] = "\n\n---\n\n".join(blocks)[:6000] if blocks else ""
+        cur["steps"] = cur_steps[:40]
+        cur["text"] = "\n\n".join(cur_texts)[:8000] if cur_texts else ""
+        if cur["text"] or blocks or cur["steps"] or cur.get("status") in ("running", "error"):
+            compacted.append(cur)
+        cur = None
+        cur_thinking_blocks = []
+        cur_thinking_seen = set()
+        cur_steps = []
+        cur_texts = []
+
+    for m in messages or []:
+        if not isinstance(m, dict):
+            continue
+        role = m.get("role")
+        if role in ("user", "router"):
+            _flush()
+            compacted.append(m)
+            continue
+        if role != "assistant":
+            _flush()
+            compacted.append(m)
+            continue
+        if cur is None:
+            cur = {
+                "role": "assistant",
+                "harness": m.get("harness") or "",
+                "sessionId": m.get("sessionId") or "",
+                "model": m.get("model") or "",
+                "cotSource": m.get("cotSource") or "",
+                "status": m.get("status") or "completed",
+                "createdAt": m.get("createdAt") or "",
+                "stepIndex": m.get("stepIndex"),
+            }
+            if m.get("needConfig"):
+                cur["needConfig"] = True
+        if m.get("harness"):
+            cur["harness"] = m["harness"]
+        if m.get("sessionId"):
+            cur["sessionId"] = m["sessionId"]
+        if m.get("model"):
+            cur["model"] = m["model"]
+        if m.get("cotSource"):
+            cur["cotSource"] = m["cotSource"]
+        if m.get("createdAt"):
+            cur["createdAt"] = m["createdAt"]
+        if m.get("stepIndex") is not None:
+            cur["stepIndex"] = m["stepIndex"]
+        if m.get("needConfig"):
+            cur["needConfig"] = True
+        st = m.get("status") or "completed"
+        if st == "error":
+            cur["status"] = "error"
+        elif st == "running" and cur["status"] != "error":
+            cur["status"] = "running"
+
+        th_raw = m.get("thinkingBlocks")
+        if isinstance(th_raw, list) and th_raw:
+            for b in th_raw:
+                bt = str(b or "").strip()
+                if bt and bt not in cur_thinking_seen:
+                    cur_thinking_seen.add(bt)
+                    cur_thinking_blocks.append(bt[:1600])
+        else:
+            th = str(m.get("thinking") or "").strip()
+            if th and th not in cur_thinking_seen:
+                cur_thinking_seen.add(th)
+                cur_thinking_blocks.append(th[:1600])
+
+        steps = m.get("steps")
+        if isinstance(steps, list) and steps:
+            for s in steps:
+                if len(cur_steps) < 40:
+                    cur_steps.append(s)
+
+        txt = str(m.get("text") or "").strip()
+        if txt:
+            cur_texts.append(txt)
+
+    _flush()
+    limit = max(1, int(max_turns or 120))
+    return compacted[-limit:]
+
+
 class BaseHarnessAdapter(abc.ABC):
     id: str = ""
     name: str = ""
@@ -112,6 +211,10 @@ class BaseHarnessAdapter(abc.ABC):
         except Exception:
             return False
 
+    def launch_cli_login(self) -> Dict[str, Any]:
+        """打开该 Harness 官方 CLI 登录终端（仅限需 CLI /login 的适配器覆写）。"""
+        return {"ok": False, "error": f"{self.name} 无需单独 CLI 登录"}
+
     @abc.abstractmethod
     def probe(self) -> Dict[str, Any]:
         """探测安装状态、运行状态、API 连通态与同步等级。"""
@@ -181,6 +284,8 @@ class BaseHarnessAdapter(abc.ABC):
             "installed": bool(p.get("installed")),
             "online": bool(p.get("online")),
             "apiConnected": bool(p.get("apiConnected")),
+            "bridgeConnected": bool(p.get("bridgeConnected")),
+            "supportsCliLogin": bool(p.get("supportsCliLogin")),
             "statusText": p.get("statusText") or ("在线" if p.get("online") else "未运行"),
             "statusDetail": p.get("statusDetail") or "",
             "exePath": p.get("exePath") or "",

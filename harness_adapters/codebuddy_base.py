@@ -16,12 +16,14 @@ import re
 import shutil
 import sqlite3
 import subprocess
+import tempfile
 import threading
 import time
+import urllib.request
 import uuid
 from typing import Any, Dict, List, Optional, Tuple
 
-from .base import BaseHarnessAdapter
+from .base import BaseHarnessAdapter, compact_turn_messages
 
 _RUNS_LOCK = threading.Lock()
 _ACTIVE_RUNS: Dict[str, Dict[str, Any]] = {}
@@ -129,7 +131,9 @@ class CodeBuddyFamilyAdapter(BaseHarnessAdapter):
         if not ver:
             return "", "", ""
         cli_mjs = os.path.join(ver, "resources", "app.asar.unpacked", "cli", "dist", "codebuddy-lite-wb.mjs")
-        prod_json = os.path.join(ver, "resources", "app.asar.unpacked", "cli", "product.json")
+        prod_internal = os.path.join(ver, "resources", "app.asar.unpacked", "cli", "product.internal.json")
+        prod_default = os.path.join(ver, "resources", "app.asar.unpacked", "cli", "product.json")
+        prod_json = prod_internal if os.path.isfile(prod_internal) else prod_default
         bash_exe = os.path.join(ver, "resources", "vendor", "PortableGit", "bin", "bash.exe")
         if not os.path.isfile(bash_exe):
             for cand in self.fallback_bash_candidates:
@@ -152,11 +156,49 @@ class CodeBuddyFamilyAdapter(BaseHarnessAdapter):
             bash_exe if os.path.isfile(bash_exe) else "",
         )
 
+    def _find_interactive_cli(self) -> Tuple[str, str]:
+        """查找完整版交互式 @tencent-ai/codebuddy-code 入口，返回 (node_exe, full_cli_entry)。"""
+        node_exe = shutil.which("node") or ""
+        if not node_exe or not os.path.isfile(node_exe):
+            for cand in (
+                os.path.expanduser(r"~\nodejs\node.exe"),
+                os.path.expandvars(r"%ProgramFiles%\nodejs\node.exe"),
+            ):
+                if os.path.isfile(cand):
+                    node_exe = cand
+                    break
+        if not node_exe or not os.path.isfile(node_exe):
+            node_exe = ""
+
+        cli_candidates: List[str] = []
+        which_cb = shutil.which("codebuddy")
+        if which_cb:
+            cb_dir = os.path.dirname(which_cb)
+            cli_candidates.append(os.path.join(cb_dir, "node_modules", "@tencent-ai", "codebuddy-code", "bin", "codebuddy"))
+        cli_candidates.extend([
+            os.path.expanduser(r"~\nodejs\node_modules\@tencent-ai\codebuddy-code\bin\codebuddy"),
+            os.path.expandvars(r"%APPDATA%\npm\node_modules\@tencent-ai\codebuddy-code\bin\codebuddy"),
+        ])
+
+        full_cli_entry = ""
+        seen = set()
+        for entry in cli_candidates:
+            norm = os.path.normcase(os.path.abspath(entry))
+            if norm in seen:
+                continue
+            seen.add(norm)
+            tui_bundle = os.path.join(os.path.dirname(os.path.dirname(entry)), "dist", "codebuddy.js")
+            if os.path.isfile(entry) and os.path.isfile(tui_bundle):
+                full_cli_entry = entry
+                break
+        return node_exe, full_cli_entry
+
     def probe(self) -> Dict[str, Any]:
         exe = self.find_exe()
         running = self.is_process_running()
         cli_mjs, prod_json, bash_exe = self._cli_paths()
         cli_ok = bool(cli_mjs and bash_exe)
+        node_exe, full_cli_entry = self._find_interactive_cli()
         if cli_ok and running:
             st = "CLI 直连就绪 · 客户端在线"
         elif cli_ok:
@@ -173,10 +215,90 @@ class CodeBuddyFamilyAdapter(BaseHarnessAdapter):
             "exePath": exe,
             "online": bool(cli_ok or running),
             "apiConnected": cli_ok,
+            "supportsCliLogin": bool(cli_ok and node_exe and full_cli_entry),
             "statusText": st,
             "statusDetail": detail,
             "implemented": True,
         }
+
+    def _system_proxy_url(self) -> str:
+        try:
+            proxies = urllib.request.getproxies() or {}
+            return str(proxies.get("https") or proxies.get("http") or "").strip()
+        except Exception:
+            return ""
+
+    def _build_cli_login_cmd(self, node_exe: str, full_cli_entry: str, bash_exe: str, prod_json: str) -> str:
+        lines = [
+            "@echo off",
+            "chcp 65001 >nul",
+            f"title {self.name} 官方 CLI 一次性登录",
+            "set CODEBUDDY_FORCE_HEADLESS_BUNDLE=",
+            "set CODEBUDDY_FORCE_LITE_WB_BUNDLE=",
+            "set CODEBUDDY_BASE_URL=",
+            "set CODEBUDDY_API_KEY=",
+            f'set "CODEBUDDY_CODE_GIT_BASH_PATH={bash_exe}"',
+        ]
+        if self.id == "workbuddy_ai":
+            proxy_url = self._system_proxy_url()
+            if proxy_url and not os.environ.get("HTTPS_PROXY") and not os.environ.get("https_proxy"):
+                lines.append(f'set "HTTPS_PROXY={proxy_url}"')
+            if proxy_url and not os.environ.get("HTTP_PROXY") and not os.environ.get("http_proxy"):
+                lines.append(f'set "HTTP_PROXY={proxy_url}"')
+        if prod_json:
+            lines.append(f'set "ACC_PRODUCT_CONFIG_PATH={prod_json}"')
+        lines.extend([
+            "echo ============================================================",
+            f"echo   {self.name} 官方 CLI 一次性授权终端（完整交互版）",
+            "echo   1. 未登录时会自动进入官方登录引导（或在 TUI 内输入 /login 回车）",
+            "echo   2. 首次浏览器授权完成后即持久化记住，之后无需再点登录",
+            "echo   3. 若仅使用本地自定义模型（如 custom-local:*），可免登录直接对话",
+            "echo ============================================================",
+            "echo.",
+            f'"{node_exe}" "{full_cli_entry}"',
+        ])
+        return "\r\n".join(lines) + "\r\n"
+
+    def launch_cli_login(self) -> Dict[str, Any]:
+        """打开完整版官方 CodeBuddy CLI 交互终端，供用户完成一次持久化授权。"""
+        cli_mjs, prod_json, bash_exe = self._cli_paths()
+        if not cli_mjs or not bash_exe:
+            return {"ok": False, "error": f"未找到 {self.name} 官方 CLI 或自带 PortableGit bash"}
+        node_exe, full_cli_entry = self._find_interactive_cli()
+        if not node_exe or not full_cli_entry:
+            return {
+                "ok": False,
+                "error": (
+                    "未检测到完整版官方 CodeBuddy CLI（桌面端内嵌的 codebuddy-lite-wb.mjs 无交互界面），"
+                    "请先安装：npm i -g @tencent-ai/codebuddy-code"
+                ),
+            }
+        if not prod_json:
+            cdir = os.path.join(self.home_dir, "cache")
+            if os.path.isdir(cdir):
+                cfgs = sorted(
+                    glob.glob(os.path.join(cdir, "acc-product-config-v3-*.json")),
+                    key=os.path.getmtime,
+                    reverse=True,
+                )
+                if cfgs:
+                    prod_json = cfgs[0]
+        cmd_path = os.path.join(tempfile.gettempdir(), f"wb_cli_login_{self.id}.cmd")
+        cmd_content = self._build_cli_login_cmd(node_exe, full_cli_entry, bash_exe, prod_json)
+        try:
+            with open(cmd_path, "w", encoding="utf-8") as f:
+                f.write(cmd_content)
+            work_cwd = self.home_dir if os.path.isdir(self.home_dir) else os.path.expanduser("~")
+            kw: Dict[str, Any] = {"cwd": work_cwd}
+            if os.name == "nt":
+                kw["creationflags"] = 0x00000010  # CREATE_NEW_CONSOLE
+            subprocess.Popen(["cmd.exe", "/k", cmd_path], **kw)
+            return {
+                "ok": True,
+                "message": f"已打开 {self.name} 完整版官方 CLI 授权终端，按界面引导（或输入 /login 回车）完成一次浏览器授权即可永久记住",
+            }
+        except Exception as e:
+            return {"ok": False, "error": f"打开 {self.name} CLI 登录终端失败：{e}"}
 
     def list_models_and_modes(self) -> Dict[str, Any]:
         models: List[str] = []
@@ -207,7 +329,7 @@ class CodeBuddyFamilyAdapter(BaseHarnessAdapter):
                             continue
                         seen.add(mid_s)
                         disp = name_map.get(mid_s)
-                        models.append(f"{mid_s} ({disp} · 需 CLI /login)" if disp and disp != mid_s else f"{mid_s} (需 CLI /login)")
+                        models.append(f"{mid_s} ({disp} · 云端)" if disp and disp != mid_s else f"{mid_s} (云端)")
                 except Exception:
                     pass
 
@@ -582,7 +704,10 @@ class CodeBuddyFamilyAdapter(BaseHarnessAdapter):
         if "plan" in str(mode or "").lower():
             clean_perm = "plan"
 
-        cmd = ["node", cli_mjs, "-p", "--verbose", "--output-format", "stream-json", "--permission-mode", clean_perm]
+        node_exe = self._find_interactive_cli()[0] or shutil.which("node") or "node"
+        if node_exe == "node" and os.path.isfile(os.path.expanduser(r"~\nodejs\node.exe")):
+            node_exe = os.path.expanduser(r"~\nodejs\node.exe")
+        cmd = [node_exe, cli_mjs, "-p", "--verbose", "--output-format", "stream-json", "--permission-mode", clean_perm]
         if clean_perm not in ("plan", "default"):
             cmd.append("-y")
         if clean_model and not clean_model.startswith("待"):
@@ -602,11 +727,17 @@ class CodeBuddyFamilyAdapter(BaseHarnessAdapter):
         cmd.append(prompt)
 
         env = dict(os.environ)
-        # 清理可能过期的海外环境变量，防止 codebuddy-lite-wb.mjs 卡死或 401
+        # 清理可能过期的环境变量，防止 codebuddy-lite-wb.mjs 卡死或 401
         env.pop("CODEBUDDY_BASE_URL", None)
         env.pop("CODEBUDDY_API_KEY", None)
         env["CODEBUDDY_CODE_GIT_BASH_PATH"] = bash_exe
         env["CODEBUDDY_FIRST_RUN_MCP_PREWAIT_TIMEOUT_MS"] = "800"
+        if self.id == "workbuddy_ai":
+            proxy_url = self._system_proxy_url()
+            if proxy_url and not env.get("HTTPS_PROXY") and not env.get("https_proxy"):
+                env["HTTPS_PROXY"] = proxy_url
+            if proxy_url and not env.get("HTTP_PROXY") and not env.get("http_proxy"):
+                env["HTTP_PROXY"] = proxy_url
         if prod_json:
             env["ACC_PRODUCT_CONFIG_PATH"] = prod_json
 
@@ -847,7 +978,7 @@ class CodeBuddyFamilyAdapter(BaseHarnessAdapter):
         if fp:
             try:
                 with open(fp, "r", encoding="utf-8", errors="replace") as f:
-                    lines = f.readlines()[-180:]
+                    lines = f.readlines()[-3000:]
                 for ln in lines:
                     ln = ln.strip()
                     if not ln:
@@ -912,7 +1043,7 @@ class CodeBuddyFamilyAdapter(BaseHarnessAdapter):
                     "sessionId": live.get("sessionId") or sid,
                     "runState": "RUN_STATE_RUNNING",
                     "archived": False,
-                    "messages": messages[-40:],
+                    "messages": compact_turn_messages(messages, max_turns=120),
                     "artifacts": [],
                     "cotSource": self.cot_support,
                     "source": "cli-live",
@@ -944,7 +1075,7 @@ class CodeBuddyFamilyAdapter(BaseHarnessAdapter):
                 "sessionId": live.get("sessionId") or sid,
                 "runState": "RUN_STATE_IDLE",
                 "archived": False,
-                "messages": messages[-40:],
+                "messages": compact_turn_messages(messages, max_turns=120),
                 "artifacts": [],
                 "cotSource": self.cot_support,
                 "source": "cli-live+jsonl",
@@ -955,7 +1086,7 @@ class CodeBuddyFamilyAdapter(BaseHarnessAdapter):
             "sessionId": sid,
             "runState": "RUN_STATE_IDLE",
             "archived": False,
-            "messages": messages[-40:],
+            "messages": compact_turn_messages(messages, max_turns=120),
             "artifacts": [],
             "cotSource": self.cot_support,
             "source": "jsonl-local",

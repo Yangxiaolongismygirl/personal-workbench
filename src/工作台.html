@@ -3297,6 +3297,7 @@ function initHub(){
     antigravityConnected: false,
     antigravityConfig: {},
     dshConfig: {},
+    dshForward: {},
     stats: {total:0, running:0, archived:0, onlineHarnesses:0, totalHarnesses:4},
     selectedHarness: 'antigravity',
     selectedTaskId: null,
@@ -3316,7 +3317,11 @@ function initHub(){
     dragDepth: 0,
     lastEdgeTap: {id:null, t:0},
     linkDrag: null,
-    nodeDrag: null
+    nodeDrag: null,
+    overviewSeq: 0,
+    mutationSeq: 0,
+    overviewTimer: null,
+    archivingIds: {}
   };
 
   function hMap(){ const m={}; HS.harnesses.forEach(h => m[h.id]=h); return m; }
@@ -3390,18 +3395,60 @@ function initHub(){
     }
   }
 
+  function recomputeLocalStats(){
+    const tasks = HS.tasks || [];
+    let runningN = 0, archivedN = 0;
+    const hCounts = {};
+    tasks.forEach(function(t){
+      if(!t) return;
+      if(t.archived){ archivedN++; return; }
+      if(t.status === 'running' || t.status === 'waiting_gate') runningN++;
+      if(t.kind === 'collab'){
+        (t.members || []).forEach(function(m){
+          const hid = m && m.harness;
+          if(hid) hCounts[hid] = (hCounts[hid] || 0) + 1;
+        });
+      } else if(t.harness){
+        hCounts[t.harness] = (hCounts[t.harness] || 0) + 1;
+      }
+    });
+    HS.stats = Object.assign({}, HS.stats, {
+      total: tasks.length,
+      running: runningN,
+      archived: archivedN
+    });
+    (HS.harnesses || []).forEach(function(h){
+      h.activeTaskCount = hCounts[h.id] || 0;
+    });
+  }
+
+  function scheduleOverviewRefresh(delayMs){
+    if(HS.overviewTimer) clearTimeout(HS.overviewTimer);
+    HS.overviewTimer = setTimeout(function(){
+      HS.overviewTimer = null;
+      loadOverview(true);
+    }, Math.max(120, Number(delayMs) || 400));
+  }
+
   function loadOverview(silent){
+    const reqSeq = ++HS.overviewSeq;
+    const mutSnap = HS.mutationSeq;
     return hubReq('GET', '/api/hub/overview').then(function(j){
-      if(!j || !j.ok) return;
+      if(!j || !j.ok || reqSeq !== HS.overviewSeq) return;
       HS.loaded = true;
       HS.harnesses = j.harnesses || [];
       HS.projects = j.projects || [];
-      HS.tasks = j.tasks || [];
       HS.masterAi = j.masterAi || HS.masterAi;
       HS.antigravityConnected = !!j.antigravityConnected;
       HS.antigravityConfig = j.antigravityConfig || {};
       HS.dshConfig = j.dshConfig || {};
-      HS.stats = j.stats || HS.stats;
+      if(HS.mutationSeq === mutSnap){
+        HS.tasks = j.tasks || [];
+        HS.stats = j.stats || HS.stats;
+      } else {
+        recomputeLocalStats();
+        scheduleOverviewRefresh(350);
+      }
       ensureDraftDefaults();
       syncTopMasterBtn();
       if(HS.mode === 'empty'){
@@ -3651,7 +3698,14 @@ function initHub(){
       if(m.status === 'running') cur.status = 'running';
       if(m.status === 'error') cur.status = 'error';
       if(m.needConfig) cur.needConfig = true;
-      if(m.thinking && String(m.thinking).trim()) cur.thinkings.push(String(m.thinking).trim());
+      if(Array.isArray(m.thinkingBlocks) && m.thinkingBlocks.length){
+        m.thinkingBlocks.forEach(function(b){
+          const bt = String(b || '').trim();
+          if(bt) cur.thinkings.push(bt);
+        });
+      } else if(m.thinking && String(m.thinking).trim()){
+        cur.thinkings.push(String(m.thinking).trim());
+      }
       if(Array.isArray(m.steps)) m.steps.forEach(function(s){ cur.rawSteps.push(s); });
       if(m.text && String(m.text).trim()) cur.texts.push(String(m.text).trim());
     });
@@ -3829,11 +3883,18 @@ function initHub(){
       '</div>' +
       '<div style="padding:10px 12px;border-radius:10px;background:var(--bg2);border:1px solid var(--line);display:flex;flex-direction:column;gap:8px">' +
         '<div style="font-size:12.2px;font-weight:800">DSH Headless 无头凭据（可选，用于中台直接向 DSH 派发/续接）</div>' +
+        '<div style="font-size:11.5px;color:var(--text2);line-height:1.5">DSH 官方账号额度（<code>deepseek-v4-pro</code> / <code>deepseek-flash</code>）已通过官方插件默认直连，无需填写下方 Key；下方仅用于可选的外接 API 或 Our Free Model 本地转发。</div>' +
         '<div class="hub-fgrid">' +
           '<div class="hub-fg"><label>CUSTOM_PROVIDER_API_KEY <small>' + (loadingState ? '读取中…' : (dc.customApiKeySet ? '已保存 ' + esc(dc.customApiKeyMasked) : '未保存')) + '</small></label><input type="password" id="hcDshCustom" name="hub_dsh_custom_v2" autocomplete="new-password" data-lpignore="true" readonly onfocus="this.removeAttribute(\'readonly\')" placeholder="' + (dc.customApiKeySet ? '留空保持不变' : '仅供 headless 子进程注入') + '"></div>' +
-          '<div class="hub-fg"><label>DEEPSEEK_API_KEY <small>' + (loadingState ? '读取中…' : (dc.deepseekApiKeySet ? '已保存 ' + esc(dc.deepseekApiKeyMasked) : '未保存')) + '</small></label><input type="password" id="hcDshDs" name="hub_dsh_ds_v2" autocomplete="new-password" data-lpignore="true" readonly onfocus="this.removeAttribute(\'readonly\')" placeholder="' + (dc.deepseekApiKeySet ? '留空保持不变' : '官方路由模型使用') + '"></div>' +
+          '<div class="hub-fg"><label>DEEPSEEK_API_KEY <small>' + (loadingState ? '读取中…' : (dc.deepseekApiKeySet ? '已保存 ' + esc(dc.deepseekApiKeyMasked) : '未保存')) + '</small></label><input type="password" id="hcDshDs" name="hub_dsh_ds_v2" autocomplete="new-password" data-lpignore="true" readonly onfocus="this.removeAttribute(\'readonly\')" placeholder="' + (dc.deepseekApiKeySet ? '留空保持不变' : '官方 API 路由模型使用') + '"></div>' +
+          '<div class="hub-fg" style="grid-column:1/-1"><label>DSH 本地转发 API Key（Our Free Model） <small>' + (loadingState ? '读取中…' : (dc.ourFreeModelApiKeySet ? '已保存 ' + esc(dc.ourFreeModelApiKeyMasked) : ((HS.dshForward && HS.dshForward.enabled) ? '转发已开，待填 Key' : '未开启转发'))) + '</small></label><input type="password" id="hcDshOfm" name="hub_dsh_ofm_v2" autocomplete="new-password" data-lpignore="true" readonly onfocus="this.removeAttribute(\'readonly\')" placeholder="' + (dc.ourFreeModelApiKeySet ? '留空保持不变' : '在 DSH → Our Free Model 开启「本地转发」后粘贴转发 Key') + '"></div>' +
         '</div>' +
-        '<div style="font-size:11px;color:var(--text3);line-height:1.5">DSH 桌面端与 <code>headless</code> profile 的凭据存储相互隔离；如需从工作台中台直接驱动 DSH 执行，请在此填写对应 API Key（仅存本机已忽略的 <code>harness_hub_config.json</code>，绝不上传或写入日志）。</div>' +
+        (function(){
+          const fw = HS.dshForward || {};
+          if(!fw.enabled) return '<div style="font-size:11px;color:var(--text3);line-height:1.5">提示：如需接入 Our Free Model 本地转发模型池，请先在 DSH 设置中开启「本地转发」（默认 <code>http://127.0.0.1:18899</code>）。</div>';
+          return '<div style="font-size:11px;color:' + (fw.reachable ? 'var(--ok)' : 'var(--text2)') + ';line-height:1.5">' + (fw.reachable ? '✓ 本地转发已连通：' : '检测到本地转发：') + '<code>' + esc(fw.baseUrl || '') + '</code>（' + (fw.modelCount || 0) + ' 个模型' + (fw.keySet ? '' : '，请填入转发 Key') + '）</div>';
+        })() +
+        '<div style="font-size:11px;color:var(--text3);line-height:1.5">所有可选 Key 仅存本机已忽略的 <code>harness_hub_config.json</code>，绝不上传或写入日志。</div>' +
       '</div>' +
       '<label class="hub-toggle' + (m.fallbackToGlobalAi!==false?' on':'') + '" style="width:fit-content;cursor:pointer"><input type="checkbox" id="hcFallback"' + (m.fallbackToGlobalAi!==false?' checked':'') + ' style="accent-color:var(--violet)"> Antigravity 未直连时允许编排器回落到全局 AI 设置（ai_service.py）</label>' +
       '<div style="font-size:11.5px;color:var(--text3);line-height:1.55">说明：本机 <code>pythonw.exe</code> 独立常驻时不自动继承 IDE 环境变量，需在此显式绑定，或仅在只读模式下浏览本地会话与思维链。</div>';
@@ -3841,6 +3902,7 @@ function initHub(){
     if($('#hcTok')) $('#hcTok').value = '';
     if($('#hcDshCustom')) $('#hcDshCustom').value = '';
     if($('#hcDshDs')) $('#hcDshDs').value = '';
+    if($('#hcDshOfm')) $('#hcDshOfm').value = '';
   }
 
   function openConfigModal(){
@@ -3852,6 +3914,7 @@ function initHub(){
       if(cfg.masterAi) HS.masterAi = cfg.masterAi;
       if(cfg.antigravity) HS.antigravityConfig = cfg.antigravity;
       if(cfg.dsh) HS.dshConfig = cfg.dsh;
+      if(j.dshForward) HS.dshForward = j.dshForward;
       if(typeof j.antigravityConnected === 'boolean') HS.antigravityConnected = j.antigravityConnected;
       if(j.antigravityProbe){
         const ag = HS.harnesses.find(function(x){ return x.id === 'antigravity'; });
@@ -3919,7 +3982,10 @@ function initHub(){
         '<div class="hub-h-top">' + hIco(h.id) + '<span class="hub-h-name">' + esc(h.name) + '</span><span class="hub-h-dot ' + dotCls + '"></span></div>' +
         '<div class="hub-h-mid"><span class="hub-tier ' + esc(h.tier) + '">' + esc(h.tierLabel) + '</span><span>' + esc(h.statusText) + '</span></div>' +
         '<div class="hub-h-bot"><span class="hub-h-cnt">活跃任务 ' + (h.activeTaskCount || 0) + '</span>' +
-          '<button class="hub-wake-btn" data-hub-wake="' + esc(h.id) + '">🚀 唤醒</button></div>' +
+          '<div style="display:inline-flex;align-items:center;gap:5px">' +
+            (h.supportsCliLogin ? '<button class="hub-wake-btn" data-hub-login="' + esc(h.id) + '" title="一次性浏览器授权解锁本体云端模型（custom-local:* 本地自定义模型已免登录直连）">🔑 首次授权</button>' : '') +
+            '<button class="hub-wake-btn" data-hub-wake="' + esc(h.id) + '">🚀 唤醒</button>' +
+          '</div></div>' +
       '</div>';
     }).join('') + '</div>';
   }
@@ -4495,13 +4561,16 @@ function initHub(){
     const selModel = (curTask && curTask.kind === 'single') ? ($('#hubCompModel') ? $('#hubCompModel').value : (curTask.model || '')) : '';
     ed.setAttribute('contenteditable', 'false');
     const sbtn = $('#hubSendBtn'); if(sbtn) sbtn.disabled = true;
+    HS.mutationSeq++;
     hubReq('POST', '/api/hub/tasks/send', {taskId: tid, text: txt, attachments: atts, model: selModel}).then(function(j){
       if(j && j.ok && j.task){
+        HS.mutationSeq++;
         const idx = HS.tasks.findIndex(x => x.id === tid);
         if(idx >= 0) HS.tasks[idx] = j.task;
         draft.html = ''; draft.attachments = [];
         ed.innerHTML = '';
         HS.scrollToBottomNext = true;
+        recomputeLocalStats();
         toast('已交给中台主 AI 续接分发');
         render();
       } else {
@@ -4549,7 +4618,8 @@ function initHub(){
       antigravity: {lsAddress:$('#hcAddr').value.trim(), csrfToken:$('#hcTok').value.trim()},
       dsh: {
         customApiKey: ($('#hcDshCustom') ? $('#hcDshCustom').value.trim() : ''),
-        deepseekApiKey: ($('#hcDshDs') ? $('#hcDshDs').value.trim() : '')
+        deepseekApiKey: ($('#hcDshDs') ? $('#hcDshDs').value.trim() : ''),
+        ourFreeModelApiKey: ($('#hcDshOfm') ? $('#hcDshOfm').value.trim() : '')
       }
     };
     hubReq('POST', '/api/hub/config', patch).then(function(j){
@@ -4589,11 +4659,14 @@ function initHub(){
     const imp = e.target.closest('[data-hub-import]');
     if(imp){
       const hid = imp.dataset.hubImph || 'antigravity';
+      HS.mutationSeq++;
       hubReq('POST', '/api/hub/tasks/import', {harness:hid, sessionId:imp.dataset.hubImport}).then(function(j){
         if(j && j.ok && j.task){
+          HS.mutationSeq++;
           $('#hubPreviewModal').classList.remove('on');
           if(!j.existed) HS.tasks.unshift(j.task);
           HS.selectedTaskId = j.task.id; HS.mode = 'task'; HS.scrollToBottomNext = true;
+          recomputeLocalStats();
           toast(j.existed ? '已切换至该会话' : ('已导入 ' + getH(hid).name + ' 原生会话'));
           render();
         } else { toast((j && j.error) || '导入失败'); }
@@ -4616,6 +4689,13 @@ function initHub(){
       hubReq('POST', '/api/hub/wake', {harness:hid}).then(function(j){ toast((j && (j.message || j.error)) || '操作完成'); });
       return;
     }
+    const loginBtn = e.target.closest('[data-hub-login]');
+    if(loginBtn){
+      e.stopPropagation();
+      const hid = loginBtn.dataset.hubLogin;
+      hubReq('POST', '/api/hub/cli-login', {harness:hid}).then(function(j){ toast((j && (j.message || j.error)) || '操作完成'); });
+      return;
+    }
     const hCard = e.target.closest('[data-hub-hsel]');
     if(hCard){
       HS.selectedHarness = hCard.dataset.hubHsel;
@@ -4634,11 +4714,14 @@ function initHub(){
       HS.selectedTaskId = tid; HS.mode = 'task'; HS.scrollToBottomNext = true; render();
       const clicked = HS.tasks.find(function(x){ return x.id === tid; });
       if(clicked && !clicked.archived && clicked.kind === 'single'){
+        const mutSnap = HS.mutationSeq;
         const prevSig = JSON.stringify([clicked.status, (clicked.messages||[]).length, ((clicked.messages||[]).slice(-1)[0]||{}).text||'']);
         hubReq('GET', '/api/hub/task?id=' + encodeURIComponent(tid) + '&refresh=1').then(function(j){
           if(j && j.ok && j.task){
             const idx = HS.tasks.findIndex(function(x){ return x.id === tid; });
-            if(idx >= 0) HS.tasks[idx] = j.task;
+            if(idx >= 0 && (HS.mutationSeq === mutSnap || !HS.archivingIds[tid])){
+              HS.tasks[idx] = j.task;
+            }
             const nextSig = JSON.stringify([j.task.status, (j.task.messages||[]).length, ((j.task.messages||[]).slice(-1)[0]||{}).text||'']);
             if(S.view === 'dash' && HS.mode === 'task' && HS.selectedTaskId === tid && nextSig !== prevSig){
               render();
@@ -4661,12 +4744,15 @@ function initHub(){
       if(HS.uploadingCount > 0){ toast('请等待附件上传完成'); return; }
       const txt = d.prompt ? d.prompt.trim() : '';
       if(!txt && !(d.attachments||[]).length){ toast('请先输入需求指令或添加附件'); return; }
+      HS.mutationSeq++;
       hubReq('POST', '/api/hub/tasks/create', d).then(function(j){
         if(j && j.ok && j.task){
+          HS.mutationSeq++;
           HS.tasks.unshift(j.task); HS.selectedTaskId = j.task.id; HS.mode = 'task'; HS.scrollToBottomNext = true;
           d.prompt = ''; d.promptHtml = ''; d.attachments = [];
           const hp = $('#hsPrompt'); if(hp) hp.innerHTML = '';
-          toast('任务已创建并派发'); loadOverview(true); render();
+          recomputeLocalStats();
+          toast('任务已创建并派发'); scheduleOverviewRefresh(400); render();
         } else {
           toast((j && j.error) || '派发失败');
           if(j && j.needConfig) openConfigModal();
@@ -4702,9 +4788,16 @@ function initHub(){
     }
     if(e.target.closest('#hubArchBtn')){
       const t = HS.tasks.find(x => x.id === HS.selectedTaskId); if(!t) return;
+      if(HS.archivingIds[t.id]) return;
       const target = !t.archived;
+      HS.archivingIds[t.id] = true;
+      HS.mutationSeq++;
+      const archBtn = e.target.closest('#hubArchBtn');
+      if(archBtn) archBtn.disabled = true;
       hubReq('POST', '/api/hub/tasks/archive', {taskId:t.id, archived:target}).then(function(j){
+        delete HS.archivingIds[t.id];
         if(j && j.ok && j.task){
+          HS.mutationSeq++;
           const i = HS.tasks.findIndex(x => x.id === t.id); if(i>=0) HS.tasks[i]=j.task;
           if(target && HS.filter !== 'archived'){
             const nextList = filteredTasks();
@@ -4713,10 +4806,19 @@ function initHub(){
           } else if(!target && HS.filter === 'archived'){
             HS.filter = 'all';
           }
+          recomputeLocalStats();
           const lines = (j.syncResults||[]).map(r => '• ' + (r.handle?'@'+r.handle+' ':'') + r.harness + ' #' + String(r.sessionId||'').slice(0,10) + '：' + r.message).join('\n');
           openPreview(target ? '归档同步结果' : '取消归档同步结果', lines || '操作完成');
-          loadOverview(true); render();
-        } else { toast((j && j.error) || '归档失败'); }
+          render();
+          scheduleOverviewRefresh(600);
+        } else {
+          if(archBtn) archBtn.disabled = false;
+          toast((j && j.error) || '归档失败');
+        }
+      }).catch(function(){
+        delete HS.archivingIds[t.id];
+        if(archBtn) archBtn.disabled = false;
+        toast('归档请求失败');
       });
       return;
     }
@@ -4766,8 +4868,9 @@ function initHub(){
     }
     const gate = e.target.closest('[data-hub-gate]');
     if(gate){
+      HS.mutationSeq++;
       hubReq('POST', '/api/hub/collab/gate', {taskId:HS.selectedTaskId, nodeId:gate.dataset.hubGate}).then(function(j){
-        if(j && j.ok){ toast('门禁已放行，继续执行'); loadOverview(true); }
+        if(j && j.ok){ HS.mutationSeq++; toast('门禁已放行，继续执行'); scheduleOverviewRefresh(300); }
       });
       return;
     }
@@ -4849,9 +4952,12 @@ function initHub(){
     if(e.target.closest('#wfStartBtn')){
       const cd = HS.collabDraft;
       if(!cd.goal.trim()){ toast('请先填写协作总目标'); return; }
+      HS.mutationSeq++;
       hubReq('POST', '/api/hub/collab/start', {title:cd.title, goal:cd.goal, projectId:cd.projectId, roles:cd.roles, graph:cd.graph}).then(function(j){
         if(j && j.ok && j.task){
+          HS.mutationSeq++;
           HS.tasks.unshift(j.task); HS.selectedTaskId = j.task.id; HS.mode = 'task'; HS.scrollToBottomNext = true;
+          recomputeLocalStats();
           toast('跨 Harness 协作已启动'); render();
         } else { toast((j && j.error) || '启动失败'); }
       });
@@ -4921,12 +5027,16 @@ function initHub(){
       const newM = e.target.value;
       if(curT && curT.kind === 'single' && newM){
         curT.model = newM;
+        HS.mutationSeq++;
         hubReq('POST', '/api/hub/tasks/model', {taskId: tid, model: newM}).then(function(j){
           if(j && j.ok && j.task){
+            HS.mutationSeq++;
             const idx = HS.tasks.findIndex(x => x.id === tid);
             if(idx >= 0) HS.tasks[idx] = j.task;
             toast(curT.harness === 'antigravity'
-              ? '已记录模型偏好（Antigravity 已有会话沿用原会话模型，新开会话将使用所选模型）'
+              ? (getH('antigravity').bridgeConnected
+                  ? ('已切换为 ' + newM + '，下次发送立即生效（Sidecar --as-user）')
+                  : '已记录模型偏好（启用 Antigravity Sidecar 桥接后可在旧会话中途生效）')
               : ('已切换为 ' + newM + '，下次发送立即生效'));
             render();
           } else { toast((j && j.error) || '切换模型失败'); }

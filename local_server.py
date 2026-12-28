@@ -587,7 +587,8 @@ def proxy_to_module(mid, method, sub_path, body=None, req_headers=None, is_remot
     req = urllib.request.Request(url, data=body if method.upper() in ("POST", "PUT", "PATCH") else None,
                                  headers=fwd_headers, method=method.upper())
     try:
-        with LOCAL_OPENER.open(req, timeout=30) as resp:
+        req_timeout = int(mod.get("proxyTimeout") or (180 if method.upper() in ("POST", "PUT", "PATCH") else 30))
+        with LOCAL_OPENER.open(req, timeout=req_timeout) as resp:
             status = resp.status
             raw = resp.read()
             ctype = resp.headers.get("Content-Type") or "application/octet-stream"
@@ -1119,6 +1120,9 @@ def dispatch_hub_api(method, full_path, body_bytes=b""):
             return (200 if res.get("ok") else 400), res
         if clean_path == "/api/hub/wake":
             res = harness_hub_service.wake_harness(j.get("harness") or "", j.get("sessionId") or "")
+            return (200 if res.get("ok") else 400), res
+        if clean_path == "/api/hub/cli-login":
+            res = harness_hub_service.launch_cli_login(str(j.get("harness") or ""))
             return (200 if res.get("ok") else 400), res
         if clean_path == "/api/hub/tasks/create":
             res = harness_hub_service.create_single_task(j)

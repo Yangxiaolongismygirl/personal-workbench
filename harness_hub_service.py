@@ -66,6 +66,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "dsh": {
         "customApiKey": "",
         "deepseekApiKey": "",
+        "ourFreeModelApiKey": "",
     },
 }
 
@@ -150,12 +151,16 @@ def get_config(mask_secret: bool = True) -> Dict[str, Any]:
             cfg["antigravity"]["envAddress"] = str(os.environ.get("ANTIGRAVITY_LS_ADDRESS") or "")
             yk = str(cfg["dsh"].get("customApiKey") or "")
             dk = str(cfg["dsh"].get("deepseekApiKey") or "")
+            ok_key = str(cfg["dsh"].get("ourFreeModelApiKey") or "")
             cfg["dsh"]["customApiKeySet"] = bool(yk)
             cfg["dsh"]["customApiKeyMasked"] = _mask_key(yk)
             cfg["dsh"]["customApiKey"] = ""
             cfg["dsh"]["deepseekApiKeySet"] = bool(dk)
             cfg["dsh"]["deepseekApiKeyMasked"] = _mask_key(dk)
             cfg["dsh"]["deepseekApiKey"] = ""
+            cfg["dsh"]["ourFreeModelApiKeySet"] = bool(ok_key)
+            cfg["dsh"]["ourFreeModelApiKeyMasked"] = _mask_key(ok_key)
+            cfg["dsh"]["ourFreeModelApiKey"] = ""
         return cfg
 
 
@@ -187,6 +192,10 @@ def save_config(patch: Dict[str, Any]) -> Dict[str, Any]:
                     cur["dsh"]["deepseekApiKey"] = ""
                 elif str(dsh_p.get("deepseekApiKey") or "").strip():
                     cur["dsh"]["deepseekApiKey"] = str(dsh_p["deepseekApiKey"]).strip()
+                if dsh_p.get("clearOurFreeModelKey"):
+                    cur["dsh"]["ourFreeModelApiKey"] = ""
+                elif str(dsh_p.get("ourFreeModelApiKey") or "").strip():
+                    cur["dsh"]["ourFreeModelApiKey"] = str(dsh_p["ourFreeModelApiKey"]).strip()
         _save_json_atomic(CONFIG_FILE, cur)
         return {"ok": True, "config": get_config(mask_secret=True)}
 
@@ -353,15 +362,17 @@ def _count_active_by_harness(tasks: List[Dict[str, Any]]) -> Dict[str, int]:
 
 
 def get_config_panel_state() -> Dict[str, Any]:
-    """轻量极速配置态（仅探测 Antigravity，~50ms），避免弹窗等待 4 端全量探测。"""
+    """轻量极速配置态（仅探测 Antigravity 与 DSH 本地转发状态），避免弹窗等待 4 端全量探测。"""
     raw_cfg = get_config(mask_secret=False)
     ag_probe = AntigravityAdapter(config=raw_cfg.get("antigravity") or {}).probe()
+    dsh_forward = DSHAdapter(config=raw_cfg.get("dsh") or {})._read_our_free_model_forward(probe_http=True)
     masked_cfg = get_config(mask_secret=True)
     return {
         "ok": True,
         "config": masked_cfg,
         "antigravityConnected": bool(ag_probe.get("apiConnected")),
         "antigravityProbe": ag_probe,
+        "dshForward": dsh_forward,
     }
 
 
@@ -392,6 +403,8 @@ def _normalize_stale_error_tasks_locked(st: Dict[str, Any]) -> bool:
 
 def get_overview() -> Dict[str, Any]:
     adapters = _build_adapters()
+    # 先在锁外完成耗时较长的 4 端探测，再加锁读取最新任务快照，避免并发归档/新建被旧快照覆盖
+    raw_descs = {hid: adapters[hid].to_descriptor() for hid in ADAPTER_ORDER}
     with _LOCK:
         st = _load_state()
         dirty = _sync_projects_locked(st, adapters)
@@ -405,7 +418,7 @@ def get_overview() -> Dict[str, Any]:
     active_counts = _count_active_by_harness(tasks)
     harnesses = []
     for hid in ADAPTER_ORDER:
-        desc = adapters[hid].to_descriptor()
+        desc = dict(raw_descs[hid])
         desc["activeTaskCount"] = active_counts.get(hid, 0)
         harnesses.append(desc)
 
@@ -440,6 +453,14 @@ def wake_harness(harness_id: str, session_id: str = "") -> Dict[str, Any]:
     if not ad:
         return {"ok": False, "error": f"未知 Harness：{harness_id}"}
     return ad.wake_app(session_id=session_id or None)
+
+
+def launch_cli_login(harness_id: str) -> Dict[str, Any]:
+    adapters = _build_adapters()
+    ad = adapters.get(harness_id)
+    if not ad:
+        return {"ok": False, "error": f"未知 Harness：{harness_id}"}
+    return ad.launch_cli_login()
 
 
 def _refresh_single_task_locked(task: Dict[str, Any], adapters: Dict[str, BaseHarnessAdapter]) -> bool:

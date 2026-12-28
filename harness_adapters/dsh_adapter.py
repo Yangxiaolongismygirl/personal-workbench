@@ -18,16 +18,21 @@ import subprocess
 import tempfile
 import threading
 import time
+import urllib.error
+import urllib.request
 import uuid
 from typing import Any, Dict, List, Optional, Tuple
 
-from .base import BaseHarnessAdapter
+from .base import BaseHarnessAdapter, compact_turn_messages
+
+LOCAL_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 _RUNS_LOCK = threading.Lock()
 _WS_LOCK = threading.Lock()
 _ACTIVE_RUNS: Dict[str, Dict[str, Any]] = {}
 _META_CACHE: Dict[str, Tuple[float, Dict[str, Any]]] = {}
 
+DSH_ACCOUNT_MODELS = ("deepseek-v4-pro", "deepseek-flash")
 DSH_PERMISSIONS = [
     "workspace-write（工作区读写）",
     "read-only（只读）",
@@ -148,13 +153,129 @@ class DSHAdapter(BaseHarnessAdapter):
             key_env = m_env.group(1).strip()
         return prov, key_env
 
+    def _read_our_free_model_forward(self, probe_http: bool = False) -> Dict[str, Any]:
+        """仅读取 Our Free Model 本地转发非敏感状态（enabled/host/port 与公开模型 ID），绝不读取其内部密钥。"""
+        ofm_dir = os.path.join(self._dsh_home(), "our-free-model")
+        sp = os.path.join(ofm_dir, "settings.json")
+        cp = os.path.join(ofm_dir, "catalog.json")
+        enabled = False
+        host = "127.0.0.1"
+        port = 18899
+        models: List[str] = []
+        if os.path.isfile(sp):
+            try:
+                raw_s = json.load(open(sp, "r", encoding="utf-8-sig"))
+                fwd = raw_s.get("forward") if isinstance(raw_s, dict) else {}
+                if isinstance(fwd, dict):
+                    enabled = bool(fwd.get("enabled"))
+                    host = str(fwd.get("host") or "127.0.0.1").strip() or "127.0.0.1"
+                    port = int(fwd.get("port") or 18899)
+            except Exception:
+                pass
+        if os.path.isfile(cp):
+            try:
+                raw_c = json.load(open(cp, "r", encoding="utf-8-sig"))
+                entries = raw_c.get("entries") if isinstance(raw_c, dict) else []
+                for it in entries or []:
+                    mid = str(it.get("id") if isinstance(it, dict) else it or "").strip()
+                    if mid and mid not in models:
+                        models.append(mid)
+            except Exception:
+                pass
+        base_url = f"http://{host}:{port}/v1" if port > 0 else ""
+        ofm_key = str((self.config or {}).get("ourFreeModelApiKey") or "").strip()
+        reachable = False
+        if probe_http and enabled and base_url and ofm_key:
+            try:
+                req = urllib.request.Request(
+                    f"{base_url}/models",
+                    headers={"Authorization": f"Bearer {ofm_key}", "Accept-Encoding": "identity"},
+                    method="GET",
+                )
+                with LOCAL_OPENER.open(req, timeout=1.5) as resp:
+                    if 200 <= resp.status < 300:
+                        reachable = True
+                        data = json.loads(resp.read().decode("utf-8", "replace"))
+                        live_ids = [
+                            str(m.get("id") or "").strip()
+                            for m in (data.get("data") or [])
+                            if isinstance(m, dict) and m.get("id")
+                        ]
+                        if live_ids:
+                            models = live_ids
+            except Exception:
+                reachable = False
+        return {
+            "enabled": enabled,
+            "host": host,
+            "port": port,
+            "baseUrl": base_url,
+            "models": models,
+            "modelCount": len(models),
+            "keySet": bool(ofm_key),
+            "reachable": reachable,
+        }
+
     def _build_headless_model_patch(self, model_id: str) -> str:
-        clean_m = _extract_id(model_id)
+        raw_m = str(model_id or "").strip()
+        clean_m = _extract_id(raw_m)
+        ofm = self._read_our_free_model_forward(probe_http=False)
         pi_block, pi_models = self._extract_llm_pi_ai_block()
         prov_name, _ = self._extract_custom_provider_meta(pi_block)
         ds_key = str((self.config or {}).get("deepseekApiKey") or "").strip()
+        custom_key = str((self.config or {}).get("customApiKey") or "").strip()
         parts: List[str] = []
-        if pi_block and pi_models and prov_name and clean_m in pi_models:
+
+        def _append_account_patch(target_model: str):
+            parts.append(
+                "- id: authorization\n"
+                "  name: \"@deepseek-ai/dsh-authorization\"\n"
+                "  disabled: false\n"
+                "- id: deepseek-account\n"
+                "  name: \"@deepseek-ai/dsh-deepseek-account\"\n"
+                "  disabled: false\n"
+                "- id: credentials\n"
+                "  name: \"@deepseek-ai/dsh-credentials-local\"\n"
+                "  disabled: false\n"
+                "- id: agent-default-model\n"
+                "  name: \"@deepseek-ai/dsh-agent-default-model\"\n"
+                "  config:\n"
+                "    provider: deepseek-account\n"
+                f"    model: {target_model}"
+            )
+
+        is_ofm = ("Our Free Model" in raw_m) or (
+            ofm["enabled"] and ofm["baseUrl"] and ofm["keySet"] and clean_m in ofm["models"]
+            and "官方账号" not in raw_m and "外接" not in raw_m
+        )
+        is_account = (
+            "官方账号" in raw_m
+            or (clean_m in DSH_ACCOUNT_MODELS and "外接" not in raw_m and (not prov_name or prov_name.lower() not in raw_m.lower()))
+        )
+        if is_ofm and ofm["enabled"] and ofm["baseUrl"] and ofm["keySet"] and clean_m in ofm["models"]:
+            parts.append(
+                "- id: agent-default-model\n"
+                "  name: \"@deepseek-ai/dsh-agent-default-model\"\n"
+                "  config:\n"
+                "    provider: our-free-model-local\n"
+                f"    model: {clean_m}"
+            )
+            parts.append(
+                "- id: llm-pi-ai\n"
+                "  name: \"@deepseek-ai/dsh-llm-pi-ai\"\n"
+                "  config:\n"
+                "    providers:\n"
+                "      our-free-model-local:\n"
+                "        apiKeyEnv: OUR_FREE_MODEL_API_KEY\n"
+                "        api: openai-completions\n"
+                f"        baseURL: {ofm['baseUrl']}\n"
+                "        models:\n"
+                f"          - id: {clean_m}\n"
+                f"            name: {clean_m}"
+            )
+        elif is_account:
+            _append_account_patch(clean_m if clean_m in DSH_ACCOUNT_MODELS else DSH_ACCOUNT_MODELS[0])
+        elif pi_block and pi_models and prov_name and clean_m in pi_models:
             parts.append(
                 "- id: agent-default-model\n"
                 "  name: \"@deepseek-ai/dsh-agent-default-model\"\n"
@@ -171,6 +292,8 @@ class DSHAdapter(BaseHarnessAdapter):
                 "    provider: deepseek-official\n"
                 f"    model: {clean_m}"
             )
+        elif not custom_key and not raw_m:
+            _append_account_patch(DSH_ACCOUNT_MODELS[0])
         elif pi_block and pi_models and prov_name:
             fallback_m = pi_models[0]
             parts.append(
@@ -182,7 +305,7 @@ class DSHAdapter(BaseHarnessAdapter):
             )
             parts.append(pi_block)
         else:
-            return ""
+            _append_account_patch(DSH_ACCOUNT_MODELS[0])
         patch_path = os.path.join(tempfile.gettempdir(), f"wb_dsh_patch_{uuid.uuid4().hex[:8]}.yml")
         try:
             with open(patch_path, "w", encoding="utf-8") as f:
@@ -214,6 +337,7 @@ class DSHAdapter(BaseHarnessAdapter):
         running = self.is_process_running()
         cmd = self._dsh_cmd()
         ws_ok = os.path.isfile(self._workspace_json())
+        ofm = self._read_our_free_model_forward(probe_http=False)
         if cmd and running:
             st = "共享会话就绪 · 客户端在线"
         elif cmd:
@@ -222,7 +346,9 @@ class DSHAdapter(BaseHarnessAdapter):
             st = "客户端在线"
         else:
             st = "未安装"
-        detail = f"CLI: dsh.cmd ({'就绪' if cmd else '未找到'}) · workspace.json: {'正常' if ws_ok else '未找到'}"
+        detail = f"CLI: dsh.cmd ({'就绪' if cmd else '未找到'}) · workspace.json: {'正常' if ws_ok else '未找到'} · 官方账号额度已接入"
+        if ofm["enabled"] and ofm["keySet"]:
+            detail += " · 本地转发已就绪"
         return {
             "installed": bool(exe or cmd),
             "exePath": exe,
@@ -230,14 +356,23 @@ class DSHAdapter(BaseHarnessAdapter):
             "apiConnected": bool(cmd),
             "statusText": st,
             "statusDetail": detail,
+            "ourFreeModel": ofm,
             "implemented": True,
         }
 
     def list_models_and_modes(self) -> Dict[str, Any]:
         models: List[str] = []
         seen = set()
-        default_model = ""
-        _, pi_models = self._extract_llm_pi_ai_block()
+        # 1. 置顶 DSH 官方账号额度模型（直连桌面端登录态，无需外接 API Key）
+        for acct_m in DSH_ACCOUNT_MODELS:
+            lbl = f"{acct_m} (DSH官方账号额度)"
+            models.append(lbl)
+            seen.add(lbl)
+
+        # 2. 保留 cordis.patch.yml 中的自定义 provider 模型（同名时明确标注来源）
+        pi_block, pi_models = self._extract_llm_pi_ai_block()
+        prov_name, _ = self._extract_custom_provider_meta(pi_block)
+        desktop_default = ""
         cp = os.path.join(self._dsh_home(), "profiles", "desktop", "cordis.patch.yml")
         if os.path.isfile(cp):
             try:
@@ -246,30 +381,47 @@ class DSHAdapter(BaseHarnessAdapter):
                 if dm:
                     cand = dm.group(1).strip()
                     if not pi_models or cand in pi_models:
-                        default_model = cand
+                        desktop_default = cand
             except Exception:
                 pass
-        if default_model and default_model not in seen:
-            seen.add(default_model)
-            models.append(default_model)
+        ordered_pi: List[str] = []
+        if desktop_default:
+            ordered_pi.append(desktop_default)
         for mid in pi_models:
-            if mid and mid not in seen:
-                seen.add(mid)
-                models.append(mid)
+            if mid and mid not in ordered_pi:
+                ordered_pi.append(mid)
+        ext_tag = f"外接 {prov_name}" if prov_name else "外接自定义"
+        for mid in ordered_pi:
+            lbl = f"{mid} ({ext_tag})" if mid in DSH_ACCOUNT_MODELS else mid
+            if lbl not in seen:
+                seen.add(lbl)
+                models.append(lbl)
+
+        # 3. Our Free Model 本地转发模型
+        ofm = self._read_our_free_model_forward(probe_http=False)
+        if ofm["enabled"] and ofm["models"]:
+            suffix = "Our Free Model · 本地转发" if ofm["keySet"] else "Our Free Model · 需填转发 Key"
+            for mid in ofm["models"]:
+                lbl = f"{mid} ({suffix})"
+                if mid and lbl not in seen:
+                    seen.add(lbl)
+                    models.append(lbl)
+
+        # 4. 可选 DeepSeek 官方 API Key 兜底
         ds_key = str((self.config or {}).get("deepseekApiKey") or "").strip()
         if ds_key:
             for mid in ("deepseek-chat", "deepseek-reasoner"):
                 if mid not in seen:
                     seen.add(mid)
                     models.append(mid)
-        if not models:
-            models = ["deepseek-flash"]
+
+        default_model = f"{DSH_ACCOUNT_MODELS[0]} (DSH官方账号额度)"
         return {
             "models": models,
-            "defaultModel": default_model or models[0],
+            "defaultModel": default_model,
             "modes": list(DSH_MODES),
             "defaultMode": DSH_MODES[0],
-            "source": "cordis.patch.yml (custom)" if pi_models else "dsh-cli",
+            "source": "deepseek-account + cordis.patch.yml" if pi_models else "deepseek-account",
         }
 
     def list_permissions(self) -> Dict[str, Any]:
@@ -641,6 +793,8 @@ class DSHAdapter(BaseHarnessAdapter):
             elif "active write handle" in low or "already owned" in low:
                 st_obj["sessionLocked"] = True
                 txt = "DSH 桌面端当前正打开着该会话（独占写锁），无头 CLI 无法同时写入；请在 DSH 桌面端切到其他会话后再试，或使用新建会话继续。"
+            elif "account_sign_in_required" in low or "sign in to deepseek" in low:
+                txt = "DSH 官方账号未登录或登录已过期，请在 DSH 桌面端登录 DeepSeek 官方账号后重试。"
             elif "credential" in low or "api key" in low or "api_key" in low or "missing_credential" in low:
                 st_obj["needConfig"] = True
             st_obj["error"] = txt
@@ -709,6 +863,12 @@ class DSHAdapter(BaseHarnessAdapter):
                             st["status"] = "error"
                             st["finishedAt"] = time.time()
                             hit_fatal = True
+                        elif otype == "thinking" and o.get("text"):
+                            last_th.append(str(o["text"]))
+                            st["thinking"] = "\n".join(last_th)[-4500:]
+                        elif otype == "text" and o.get("text"):
+                            last_txt.append(str(o["text"]))
+                            st["outputText"] = "\n".join(last_txt)[-5000:]
                         elif otype in ("status", "final"):
                             reason = o.get("reason") or {}
                             if isinstance(reason, dict) and reason.get("kind") == "error":
@@ -716,6 +876,8 @@ class DSHAdapter(BaseHarnessAdapter):
                                 _capture_err(st, err_obj.get("message") if isinstance(err_obj, dict) else err_obj)
                                 st["status"] = "error"
                                 st["finishedAt"] = time.time()
+                            elif otype == "final" and o.get("text") and not st.get("outputText"):
+                                st["outputText"] = str(o["text"])[-5000:]
                         elif otype == "assistant/message" and o.get("data", {}).get("message"):
                             for b in o["data"]["message"].get("content") or []:
                                 if isinstance(b, dict):
@@ -895,7 +1057,7 @@ class DSHAdapter(BaseHarnessAdapter):
                 "sessionId": live.get("sessionId") or sid,
                 "runState": "RUN_STATE_RUNNING" if live.get("status") == "running" else "RUN_STATE_IDLE",
                 "archived": is_arch,
-                "messages": messages[-40:],
+                "messages": compact_turn_messages(messages, max_turns=120),
                 "artifacts": [],
                 "cotSource": self.cot_support,
                 "source": "dsh-live",
@@ -906,7 +1068,7 @@ class DSHAdapter(BaseHarnessAdapter):
             "sessionId": sid,
             "runState": "RUN_STATE_IDLE",
             "archived": is_arch,
-            "messages": messages[-40:],
+            "messages": compact_turn_messages(messages, max_turns=120),
             "artifacts": [],
             "cotSource": self.cot_support,
             "source": "dsh-zstd",
