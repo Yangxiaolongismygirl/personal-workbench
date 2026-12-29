@@ -4,7 +4,7 @@
 
 <img src="docs/images/hero-board.png" width="760" alt="个人工作台四列看板主界面">
 
-> 版本：V0.3 ｜ 运行环境：Windows 10 / 11（本地服务，兼容 Linux / macOS 直接运行 Python；可选安装 `pywebview` 启用半透明桌面组件），跨端浏览器访问；核心主干仅依赖 Python 3.10+ 标准库，无 Node 构建。
+> 版本：V0.3.2 ｜ 运行环境：Windows 10 / 11（本地服务，兼容 Linux / macOS 直接运行 Python；可选安装 `pywebview` 启用半透明桌面组件），跨端浏览器访问；核心主干仅依赖 Python 3.10+ 标准库，无 Node 构建。
 
 ---
 
@@ -26,8 +26,8 @@
 | 前端主壳 | **多 Harness 统一中控台（概览页）**、三视图待办看板、全局 AI 设置、AI 分配预览与桌面组件控制、Keep-Alive 模块宿主 | [`src/工作台.html`](src/工作台.html) |
 | 前端同步桥 | 首拉只读闸、本地变更节流推送、冲突判定与手动确认弹窗 | [`src/_sync.js`](src/_sync.js) |
 | 本地双模式引擎 | `local`（8099 本地隔离）/ `proxy`（8088 云端代理 + 反代 + 隧道客户端 + 一键发布 + `/api/ai/*` & `/api/widget/*` & `/api/hub/*`） | [`local_server.py`](local_server.py) |
-| 多 Harness 中控台服务 | 统一调度 4 端本机 Harness、项目/分组映射、富文本附件上传与安全预览、Swarm 中台转接工作流执行器 | [`harness_hub_service.py`](harness_hub_service.py) |
-| Harness 适配器层 | 按客户端各自公开接口/CLI 封装的独立适配器（Antigravity / WorkBuddy / DSH / WorkBuddy AI） | [`harness_adapters/`](harness_adapters/) |
+| 多 Harness 中控台服务 | 统一调度 5 端本机 Harness、项目/分组映射、富文本附件上传与消息内产物预览、Swarm 中台转接工作流执行器 | [`harness_hub_service.py`](harness_hub_service.py) |
+| Harness 适配器层 | 按客户端各自公开接口/CLI 封装的独立适配器（Antigravity / WorkBuddy / DSH / WorkBuddy AI / 豆包工作） | [`harness_adapters/`](harness_adapters/) |
 | 全局 AI 引擎 | 统一管理 OpenAI 兼容 / Anthropic / Gemini 协议配置、代理自动绕过与连通性测试 | [`ai_service.py`](ai_service.py) |
 | 智能排期引擎 | 按 `1:1:1:1:0.5`（周一～周五）与 `2:3:3`（上午/下午/晚上）预排未分配卡片，含规则兜底 | [`todo_ai_service.py`](todo_ai_service.py) |
 | 桌面悬浮组件 | Windows 10/11 原生无边框半透明圆角今日待办小组件（支持拖拽、缩放、置底/置顶与状态回写） | [`desktop_widget.py`](desktop_widget.py) |
@@ -44,21 +44,22 @@
 
 #### 为什么要做这个中台（核心动机）
 
-- **痛点**：**复合 AI 使用者**往往会同时维护多个 AI 编码客户端（Harness，如 Antigravity、WorkBuddy、DSH、WorkBuddy AI），按不同模型的擅长领域、速度与账号额度分工使用。过去每派发一个任务都必须**手动切换客户端窗口、重复选择项目目录与粘贴上下文**，历史会话与思维链也散落在各处，更无法让不同客户端之间自动协作。
+- **痛点**：**复合 AI 使用者**往往会同时维护多个 AI 编码客户端（Harness，如 Antigravity、WorkBuddy、DSH、WorkBuddy AI、豆包工作），按不同模型的擅长领域、速度与账号额度分工使用。过去每派发一个任务都必须**手动切换客户端窗口、重复选择项目目录与粘贴上下文**，历史会话与思维链也散落在各处，更无法让不同客户端之间自动协作。
 - **价值**：有了这个中台，就能**在一个统一入口给各个 Harness 直接发送指令、实时切换模型、查看完整思维链并双向同步归档，彻底告别手动切换客户端**；还可以按各端长板并行派发任务，或者通过可视化 Swarm 工作流画板让不同 Harness 自动接力（例如「实现 → 独立审核 → `↺ 打回修改` → 复审通过」）。
 
 「概览」页签内建了一套**由个人工作台中台统一调度与转接**的 Meta-Harness Hub：
 
 <img src="docs/images/hub-overview.png" width="760" alt="多 Harness 统一中控台主界面">
 
-#### 1. 四端适配器能力总览
+#### 1. 五端适配器能力总览
 
 | Harness | 接入方式 | 动态模型 / 权限读取 | 思维链与步骤回读 | 客户端侧栏 / 归档同步 |
 | --- | --- | --- | --- | --- |
 | **Antigravity** | 官方 `ConversationService`（`CreateConversation` / `ListConversations` / `UpdateConversation`）+ 直调 `language_server.exe agentapi send-message` | ✅ 模型档位与权限选项 | ✅ 只读 `transcript.jsonl`（含 `thinking` 与中台 `SYSTEM_MESSAGE` 还原） | ✅ 双向同步归档（注：外部非 sidecar 续接追问在 Antigravity 桌面端按 `SYSTEM_MESSAGE` 处理） |
-| **WorkBuddy** | 官方内嵌 CLI (`codebuddy-lite-wb.mjs`) + `stream-json` | ✅ `models.json`（置顶标注 `✓ 直连可用`）+ `acc-product-config-v3`（标注 `需 CLI /login`） | ✅ `projects/*/*.jsonl` | ✅ 自动写入 `~/.workbuddy/workbuddy.db` `sessions` 表（桌面侧栏可见），归档仅中台生效 |
+| **WorkBuddy** | 官方内嵌 CLI (`codebuddy-lite-wb.mjs`) + `stream-json` | ✅ `models.json`（置顶标注 `✓ 直连可用`）+ `acc-product-config-v3`（标注 `需 CLI /login`） | ✅ `projects/*/*.jsonl` | ✅ 内嵌官方 Web UI 可视化授权（零 `cmd.exe` 黑窗）；自动写入 `~/.workbuddy/workbuddy.db` `sessions` 表，归档仅中台生效 |
 | **DSH（DeepSeek Harness）** | 官方无头 CLI (`--profile headless --json`) + 动态 `--patch` 注入 | ✅ 动态解析 `cordis.patch.yml`（支持自定义中转 provider 与 `apiKeyEnv`） | ✅ `session.v4.jsonl.zstd` 批量解压读取 `reasoning` | ✅ 自动注册 `~/.dsh/storages/workspace.json` 工作区/分组与双向同步归档 |
-| **WorkBuddy AI** | 复用 `CodeBuddyFamilyAdapter` 共享基类 | ✅ 同 WorkBuddy | ✅ `projects/*/*.jsonl` | ✅ 自动写入 `~/.workbuddy-ai/workbuddy.db`，归档仅中台生效 |
+| **WorkBuddy AI** | 复用 `CodeBuddyFamilyAdapter` 共享基类 | ✅ 同 WorkBuddy | ✅ `projects/*/*.jsonl` | ✅ 内嵌官方 Web UI 可视化授权（零 `cmd.exe` 黑窗）；自动写入 `~/.workbuddy-ai/workbuddy.db`，归档仅中台生效 |
+| **豆包工作（DoubaoWork）** | 官方 `@bytedance/doubao-cli`（`--output-format stream-json`）+ 本地桌面端 `.sessions` 只读回读 + 可选火山方舟 Ark API / 桌面交接兜底 | ✅ `doubao model list --json` 动态枚举官方模型池（自动隐藏内部数字 ID 并校验 `--effort` 档位） | ✅ `stream-json` 实时流 + `--export` 回读与桌面端 `.sessions` | ✅ 网页弹窗高清 PNG 扫码授权（`--qr=png`，零 `cmd.exe` 黑窗），本地记录归档 |
 
 <img src="docs/images/hub-relay-architecture.png" width="760" alt="多 Harness 中控台与中台转接（Hub-Relay）架构图">
 
@@ -66,6 +67,8 @@
 
 - **统一项目 / 分组映射**：中台创建一次分组，自动映射至 Antigravity `projectId`、CLI 工作目录 `cwd` 以及 DSH `workspace.json` 分组。
 - **富文本输入与拖拽附件**：支持 `contenteditable` 富文本（加粗/斜体/代码/列表/引用）、粘贴截图与多文件拖拽上传（`POST /api/hub/attachments/upload`，单文件上限 20 MB，带 `commonpath` 越权校验）。
+- **消息气泡内实时产物展示**：自动提取每轮回复生成或引用的图片、表格与代码文档，在对话气泡内直接渲染图片缩略图（`GET /api/hub/artifact-raw`）与文件卡片；点击可弹窗预览，并支持 `📂 定位文件` / `↗ 打开文件`（`POST /api/hub/artifact-open`，内置敏感配置文件与密钥文件黑名单隔离）。
+- **全端统一可视化授权弹窗（零 `cmd.exe` 黑框）**：点击卡片上的 `🔑 首次授权` / `🔑 授权连接` 即可在网页弹窗内完成全部授权——**豆包工作**渲染官方原生 PNG 二维码（`--qr=png`）、**WorkBuddy / WorkBuddy AI** 内嵌官方 Web UI 授权页（关闭弹窗自动停止临时服务并释放端口）、**Antigravity** 提供可视化连接与桥接状态面板。
 - **对话输入框内实时切模型**：单 Harness 聊天底部提供 `#hubCompModel` 模型下拉框（`POST /api/hub/tasks/model`），切换即持久化并在下次发送时生效。
 - **信息降噪与交互细节**：连续工具步骤自动聚合成 Turn 卡片、过滤内部噪声工具、支持 Markdown 正文渲染、气泡状态徽章统一靠右对齐、格式化本地时间戳、发送后立即清空输入框；切页或后台刷新自动保持滚动位置；已归档任务仅在「已归档」页签下显示。
 
@@ -84,6 +87,7 @@
 点击顶栏 `主 AI` 按钮打开配置弹窗（`GET/POST /api/hub/config`，含防浏览器自动填充保护）：
 - **Antigravity**：配置 `ANTIGRAVITY_LS_ADDRESS` 与 `ANTIGRAVITY_CSRF_TOKEN`（仅走官方环境变量或用户主动填写的配置，绝不隐式读取其他进程内存）。
 - **DSH Headless**：可选填写 `customApiKey`（自动注入到 `cordis.patch.yml` 中 `llm-pi-ai` 声明的 `apiKeyEnv` 环境变量）或 `deepseekApiKey`。
+- **豆包工作（DoubaoWork）**：默认通过 `@bytedance/doubao-cli` 网页弹窗扫码直连官方账号额度（免 Key）；另可选填火山方舟 `ARK_API_KEY`、`ARK_BASE_URL` 与模型/接入点 ID（如 `ep-...`）以走方舟推理接入点。
 - 所有中台凭据与状态保存在已加入 `.gitignore` 的 `harness_hub_config.json`、`harness_hub_state.json` 与 `hub_uploads/` 中，绝不上传至代码仓库。
 
 ---
@@ -259,6 +263,22 @@ python local_server.py --mode proxy --port 8088 --open
 
 ---
 
+## 版本更新记录（V0.3.2 vs V0.3）
+
+自 `V0.3` 以来，工作台主干新增并完善了以下核心能力：
+
+1. **新增第 5 端：豆包工作（[`harness_adapters/doubaowork_adapter.py`](harness_adapters/doubaowork_adapter.py)）**
+   - 官方接入 `@bytedance/doubao-cli`（`--output-format stream-json`），支持动态枚举官方模型池（自动隐藏内部数字 ID 并校验 `--effort` 档位）、实时流式回复解析与 `--export` 回读。
+   - 保留本地桌面端 `.sessions` 只读回读、可选火山方舟 Ark API 直连以及桌面交接兜底。
+2. **全端统一可视化授权弹窗（零 `cmd.exe` 黑框）**
+   - **豆包工作**：原生 PNG 二维码弹窗扫码授权（`--qr=png` + 状态轮询）。
+   - **WorkBuddy / WorkBuddy AI**：静默启动 `codebuddy --serve` 并内嵌官方 Web UI 授权页，关闭弹窗自动停止临时进程释放端口。
+   - **Antigravity**：可视化连接与 Sidecar 桥接状态弹窗，支持快速唤醒、重探测与脱敏绑定。
+3. **消息气泡内实时产物预览与本地定位**
+   - 自动提取本轮回复关联的图片与文件，在气泡内渲染图片缩略图（`/api/hub/artifact-raw`）与文件卡片；预览弹窗新增 `📂 定位文件` / `↗ 打开文件`（`/api/hub/artifact-open`），内置敏感配置与密钥文件黑名单隔离。
+
+---
+
 ## 版本更新记录（V0.3 vs V0.2）
 
 自 `V0.2`（`98da87c`）以来，工作台主干新增并完善了**多 Harness 统一中控台（Meta-Harness Hub）**：
@@ -323,4 +343,4 @@ python local_server.py --mode proxy --port 8088 --open
 
 ---
 
-<sub>English summary: Personal Workbench V0.3 is a lightweight personal productivity host built with Python standard library and vanilla HTML/CSS/JS. Built for power users who juggle multiple AI coding harnesses, its Meta-Harness Hub provides one unified command center to dispatch instructions across 4 harnesses without manually switching windows, switch models inline, inspect thinking chains, and orchestrate Hub-Relay Swarm workflows—alongside a 3-view Kanban board with a Standby lane, a unified Global AI engine, AI weekly task scheduling with preview/undo, an optional translucent rounded Windows desktop widget, 3-gate data-loss-protected cross-device sync with 40 rolling snapshots, a reverse HTTP tunnel, and a Keep-Alive iframe host for modular sub-workbenches.</sub>
+<sub>English summary: Personal Workbench V0.3.2 is a lightweight personal productivity host built with Python standard library and vanilla HTML/CSS/JS. Built for power users who juggle multiple AI coding harnesses, its Meta-Harness Hub provides one unified command center to dispatch instructions across 5 harnesses (Antigravity, WorkBuddy, DSH, WorkBuddy AI, and DoubaoWork via `@bytedance/doubao-cli`) without manually switching windows—featuring unified zero-cmd visual authorization modals (PNG QR / embedded Web UI / Antigravity bridge panel), inline message artifacts with thumbnails and reveal/open actions, inline model switching, thinking chain inspection, and Hub-Relay Swarm workflows—alongside a 3-view Kanban board with a Standby lane, a unified Global AI engine, AI weekly task scheduling with preview/undo, an optional translucent rounded Windows desktop widget, 3-gate data-loss-protected cross-device sync with 40 rolling snapshots, a reverse HTTP tunnel, and a Keep-Alive iframe host for modular sub-workbenches.</sub>

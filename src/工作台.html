@@ -766,7 +766,7 @@ main.is-hub-mode{padding:10px 14px 12px;overflow:hidden;display:flex;flex-direct
 .hub-h-ico.lg{width:30px;height:30px;border-radius:9px;padding:2px}
 
 .hub-strip{
-  flex:0 0 auto;display:grid;grid-template-columns:repeat(4,minmax(170px,1fr));gap:9px;overflow-x:auto;padding-bottom:2px;
+  flex:0 0 auto;display:grid;grid-template-columns:repeat(auto-fit,minmax(166px,1fr));gap:9px;overflow-x:auto;padding-bottom:2px;
 }
 .hub-h-card{
   background:var(--card);border:1px solid var(--line);border-radius:12px;
@@ -935,6 +935,42 @@ main.is-hub-mode{padding:10px 14px 12px;overflow:hidden;display:flex;flex-direct
 .hub-art:hover{border-color:var(--violet)}
 .hub-art-n{font-size:11.6px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .hub-art-k{font-size:9.8px;color:var(--text3)}
+
+/* 消息气泡内嵌产物卡片（对标原生 Harness） */
+.hub-turn-arts{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;padding-top:8px;border-top:1px dashed var(--line)}
+.hub-turn-art-img{
+  display:flex;flex-direction:column;width:168px;border-radius:10px;overflow:hidden;
+  border:1px solid var(--line);background:var(--bg2);cursor:pointer;transition:.14s;
+}
+.hub-turn-art-img:hover{border-color:var(--violet);transform:translateY(-1px);box-shadow:var(--shadow-sm)}
+.hub-turn-art-img img{width:100%;height:108px;object-fit:cover;display:block;background:#fff}
+.hub-turn-art-img .tai-cap{
+  padding:5px 8px;display:flex;align-items:center;gap:5px;font-size:11px;font-weight:700;color:var(--text);
+}
+.hub-turn-art-img .tai-cap span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
+.hub-turn-art-file{
+  display:inline-flex;align-items:center;gap:8px;padding:7px 10px;border-radius:10px;
+  border:1px solid var(--line);background:var(--bg2);max-width:300px;transition:.14s;
+}
+.hub-turn-art-file:hover{border-color:var(--violet);background:var(--card)}
+.hub-turn-art-main{
+  display:inline-flex;align-items:center;gap:7px;background:none;border:0;padding:0;cursor:pointer;
+  min-width:0;text-align:left;color:var(--text);flex:1;
+}
+.hub-art-badge{
+  flex:none;padding:2px 6px;border-radius:6px;font-size:9.8px;font-weight:900;text-transform:uppercase;
+  background:var(--accent-soft);color:var(--violet);letter-spacing:.3px;
+}
+.hub-art-badge.img{background:rgba(240,57,127,.14);color:var(--pink)}
+.hub-art-badge.xls,.hub-art-badge.xlsx,.hub-art-badge.csv{background:var(--ok-soft);color:var(--ok)}
+.hub-art-badge.py,.hub-art-badge.js,.hub-art-badge.ts,.hub-art-badge.json,.hub-art-badge.lua{background:var(--cyan-soft);color:var(--cyan)}
+.hub-art-badge.md,.hub-art-badge.txt,.hub-art-badge.html{background:var(--mid-soft);color:var(--mid)}
+.hub-art-reveal{
+  flex:none;width:24px;height:24px;border-radius:7px;border:1px solid transparent;
+  background:transparent;cursor:pointer;font-size:12px;display:grid;place-items:center;color:var(--text3);
+}
+.hub-art-reveal:hover{border-color:var(--line2);background:var(--bg2);color:var(--violet)}
+
 
 .hub-comp-wrap{flex:0 0 auto;padding:9px 14px 11px;border-top:1px solid var(--line);background:var(--bg2)}
 .hub-comp-ban{
@@ -1578,10 +1614,71 @@ main.is-hub-mode{padding:10px 14px 12px;overflow:hidden;display:flex;flex-direct
     </div>
     <div class="modal-b" id="hubPmBody" style="white-space:pre-wrap;font-size:12.5px;line-height:1.6"></div>
     <div class="modal-f">
+      <button class="btn sm" id="hubPmRevealBtn" style="display:none">📂 定位文件</button>
+      <button class="btn sm" id="hubPmOpenBtn" style="display:none">↗ 打开文件</button>
       <button class="btn primary sm" id="hubPmOk">知道了</button>
     </div>
   </div>
 </div>
+
+<!-- 中控台：全 Harness 统一可视化授权弹窗（豆包扫码 / WorkBuddy Web UI / Antigravity 连接与绑定 · 零 cmd 黑窗） -->
+<div class="modal" id="hubQrModal">
+  <div class="modal-box" id="hubQrBoxShell" style="width:min(440px,94vw);transition:width .18s ease">
+    <div class="modal-h">
+      <span id="hubQrTitle" style="display:inline-flex;align-items:center;gap:8px">可视化授权</span>
+      <button class="icon-btn" id="hubQrClose" title="关闭并取消">✕</button>
+    </div>
+    <div class="modal-b" style="padding:16px 20px 14px">
+      <!-- 模式 1：豆包 CLI 官方 PNG 二维码 -->
+      <div id="hubAuthQrPane" style="display:flex;flex-direction:column;align-items:center;gap:12px;text-align:center">
+        <div id="hubQrBox" style="width:248px;height:248px;border-radius:16px;background:#ffffff;border:1px solid var(--line);box-shadow:var(--shadow-sm);display:grid;place-items:center;padding:14px;position:relative">
+          <div id="hubQrLoading" style="font-size:12.5px;color:#6e6385;font-weight:700">正在生成官方二维码…</div>
+          <img id="hubQrImg" alt="官方登录二维码" style="display:none;width:220px;height:220px;image-rendering:pixelated;border-radius:6px">
+          <div id="hubQrOkBadge" style="display:none;flex-direction:column;align-items:center;gap:8px;color:#159464">
+            <div style="width:56px;height:56px;border-radius:999px;background:rgba(21,148,100,.14);display:grid;place-items:center;font-size:28px;font-weight:900">✓</div>
+            <div style="font-size:14px;font-weight:900">扫码授权成功</div>
+          </div>
+        </div>
+        <div id="hubQrStatus" style="font-size:12.5px;line-height:1.55;color:var(--text2);padding:8px 12px;border-radius:10px;background:var(--bg2);border:1px solid var(--line);width:100%">正在准备扫码授权…</div>
+        <div style="font-size:11.5px;color:var(--text3)">打开手机 <b>豆包</b> 或 <b>飞书</b> App 扫一扫确认登录；授权完成后本窗口会自动关闭并刷新状态。</div>
+      </div>
+
+      <!-- 模式 2：WorkBuddy / WorkBuddy AI 官方 CLI Web UI 内嵌授权 -->
+      <div id="hubAuthWebPane" style="display:none;flex-direction:column;gap:10px">
+        <div id="hubWebAuthStatus" style="font-size:12.2px;line-height:1.55;color:var(--text2);padding:8px 12px;border-radius:10px;background:var(--bg2);border:1px solid var(--line)">正在启动官方可视化授权界面…</div>
+        <div style="width:100%;height:min(520px,62vh);border-radius:12px;overflow:hidden;border:1px solid var(--line);background:var(--bg2);position:relative">
+          <div id="hubWebAuthLoading" style="position:absolute;inset:0;display:grid;place-items:center;font-size:12.5px;color:var(--text3);font-weight:700">正在加载官方授权页面…</div>
+          <iframe id="hubAuthIframe" style="width:100%;height:100%;border:0;display:none;background:#fff" allow="clipboard-read; clipboard-write"></iframe>
+        </div>
+        <div style="font-size:11.5px;color:var(--text3);line-height:1.5">提示：在下方官方界面中点击登录按钮（或输入 <code>/login</code> 回车）完成一次浏览器授权，成功后点击「已完成授权，刷新状态」；关闭弹窗会自动停止临时授权服务。</div>
+      </div>
+
+      <!-- 模式 3：Antigravity 可视化连接与授权面板 -->
+      <div id="hubAuthAgPane" style="display:none;flex-direction:column;gap:12px">
+        <div id="hubAgStatusBox" style="padding:11px 13px;border-radius:12px;background:var(--bg2);border:1px solid var(--line);font-size:12.4px;line-height:1.6">正在探测 Antigravity 连接状态…</div>
+        <div id="hubAgPills" style="display:flex;gap:7px;flex-wrap:wrap"></div>
+        <div style="padding:11px 13px;border-radius:12px;background:var(--bg2);border:1px solid var(--line);display:flex;flex-direction:column;gap:9px">
+          <div style="font-size:12px;font-weight:800;color:var(--text)">快速绑定（可选 · 仅走官方环境变量或主动填写）</div>
+          <div class="hub-fgrid">
+            <div class="hub-fg"><label>ANTIGRAVITY_LS_ADDRESS <small>如 localhost:46980</small></label><input id="hubAgQuickAddr" name="hub_ag_qaddr" autocomplete="off" data-lpignore="true" readonly onfocus="this.removeAttribute('readonly')" placeholder="localhost:端口"></div>
+            <div class="hub-fg"><label>ANTIGRAVITY_CSRF_TOKEN <small id="hubAgTokHint">未保存</small></label><input type="password" id="hubAgQuickTok" name="hub_ag_qtok" autocomplete="new-password" data-lpignore="true" readonly onfocus="this.removeAttribute('readonly')" placeholder="留空保持不变"></div>
+          </div>
+          <div style="font-size:11px;color:var(--text3);line-height:1.5">已启用官方 Sidecar 桥接时会自动随 IDE 同步连接地址与令牌，无需手动填写；凭据仅存本机已忽略的 <code>harness_hub_config.json</code>。</div>
+        </div>
+      </div>
+    </div>
+    <div class="modal-f">
+      <button class="btn sm" id="hubQrRefreshBtn">↻ 刷新二维码</button>
+      <a class="btn sm" id="hubWebOpenBtn" href="#" target="_blank" rel="noopener" style="display:none;text-decoration:none">↗ 新标签页打开</a>
+      <button class="btn primary sm" id="hubWebDoneBtn" style="display:none">✓ 已完成授权，刷新状态</button>
+      <button class="btn sm" id="hubAgWakeBtn" style="display:none">🚀 唤醒客户端</button>
+      <button class="btn sm" id="hubAgProbeBtn" style="display:none">↻ 重新探测</button>
+      <button class="btn primary sm" id="hubAgSaveBtn" style="display:none">💾 保存并测试连接</button>
+      <button class="btn sm" id="hubQrClose2">关闭</button>
+    </div>
+  </div>
+</div>
+
 
 <div class="menu" id="menu"></div>
 <div class="toast" id="toast"></div>
@@ -3252,6 +3349,11 @@ document.addEventListener('keydown', function(e){
     if($('#hubProjModal').classList.contains('on')){ $('#hubProjModal').classList.remove('on'); return; }
     if($('#hubConfigModal').classList.contains('on')){ $('#hubConfigModal').classList.remove('on'); return; }
     if($('#hubPreviewModal').classList.contains('on')){ $('#hubPreviewModal').classList.remove('on'); return; }
+    if($('#hubQrModal') && $('#hubQrModal').classList.contains('on')){
+      if(window.__hub && window.__hub.closeQrModal) window.__hub.closeQrModal();
+      else $('#hubQrModal').classList.remove('on');
+      return;
+    }
     if($('#globalAiModal').classList.contains('on')){ $('#globalAiModal').classList.remove('on'); return; }
     if($('#aiSchedModal').classList.contains('on')){ $('#aiSchedModal').classList.remove('on'); return; }
     if($('#widgetModal').classList.contains('on')){ $('#widgetModal').classList.remove('on'); return; }
@@ -3297,6 +3399,7 @@ function initHub(){
     antigravityConnected: false,
     antigravityConfig: {},
     dshConfig: {},
+    doubaoworkConfig: {},
     dshForward: {},
     stats: {total:0, running:0, archived:0, onlineHarnesses:0, totalHarnesses:4},
     selectedHarness: 'antigravity',
@@ -3442,6 +3545,7 @@ function initHub(){
       HS.antigravityConnected = !!j.antigravityConnected;
       HS.antigravityConfig = j.antigravityConfig || {};
       HS.dshConfig = j.dshConfig || {};
+      HS.doubaoworkConfig = j.doubaoworkConfig || {};
       if(HS.mutationSeq === mutSnap){
         HS.tasks = j.tasks || [];
         HS.stats = j.stats || HS.stats;
@@ -3460,18 +3564,29 @@ function initHub(){
     }).catch(function(){ if(!silent) toast('读取中控台状态失败'); });
   }
 
-  function openPreview(title, body){
+  let hubPreviewPath = '';
+  function syncPreviewActionBtns(filePath, canOpen){
+    hubPreviewPath = filePath || '';
+    const rb = $('#hubPmRevealBtn');
+    const ob = $('#hubPmOpenBtn');
+    if(rb) rb.style.display = hubPreviewPath ? 'inline-flex' : 'none';
+    if(ob) ob.style.display = (hubPreviewPath && canOpen) ? 'inline-flex' : 'none';
+  }
+
+  function openPreview(title, body, filePath, canOpen){
     $('#hubPmTitle').textContent = title;
     const el = $('#hubPmBody');
     el.style.whiteSpace = 'pre-wrap';
     el.textContent = body;
+    syncPreviewActionBtns(filePath || '', !!canOpen);
     $('#hubPreviewModal').classList.add('on');
   }
 
-  function openImagePreview(title, url, metaText){
+  function openImagePreview(title, url, metaText, filePath){
     $('#hubPmTitle').textContent = title || '图片预览';
     const el = $('#hubPmBody');
     el.style.whiteSpace = 'normal';
+    syncPreviewActionBtns(filePath || '', !!filePath);
     el.innerHTML = '<div class="hub-pm-img-wrap"><img src="' + esc(url) + '" alt="' + esc(title||'') + '">' +
       (metaText ? '<div style="font-size:11.5px;color:var(--text3)">' + esc(metaText) + '</div>' : '') + '</div>';
     $('#hubPreviewModal').classList.add('on');
@@ -3713,6 +3828,29 @@ function initHub(){
     return out;
   }
 
+  function renderTurnArtifacts(arts){
+    if(!arts || !arts.length) return '';
+    return '<div class="hub-turn-arts">' + arts.map(function(a){
+      const p = String(a.path || '');
+      const k = String(a.kind || 'file').toLowerCase();
+      const imgCls = a.isImage ? ' img' : '';
+      if(a.isImage && a.url){
+        return '<div class="hub-turn-art-img" data-hub-art="' + esc(p) + '" title="' + esc(p) + '">' +
+          '<img src="' + esc(a.url) + '" alt="' + esc(a.name) + '" loading="lazy">' +
+          '<div class="tai-cap"><span>' + esc(a.name) + '</span>' +
+            '<button type="button" class="hub-art-reveal" data-hub-art-reveal="' + esc(p) + '" title="在资源管理器中定位">📂</button>' +
+          '</div></div>';
+      }
+      return '<div class="hub-turn-art-file" title="' + esc(p) + '">' +
+        '<button type="button" class="hub-turn-art-main" data-hub-art="' + esc(p) + '">' +
+          '<span class="hub-art-badge ' + esc(k) + imgCls + '">' + esc(k.slice(0, 6)) + '</span>' +
+          '<div style="min-width:0;flex:1"><div class="hub-art-n">' + esc(a.name) + '</div><div class="hub-art-k">' + esc(fmtSize(a.size)) + '</div></div>' +
+        '</button>' +
+        '<button type="button" class="hub-art-reveal" data-hub-art-reveal="' + esc(p) + '" title="在资源管理器中定位">📂</button>' +
+      '</div>';
+    }).join('') + '</div>';
+  }
+
   function renderAttTray(atts, scope){
     if(!atts || !atts.length) return '';
     return '<div class="hub-att-tray">' + atts.map(function(a, i){
@@ -3860,6 +3998,7 @@ function initHub(){
     const ag = getH('antigravity');
     const c = HS.antigravityConfig || {};
     const dc = HS.dshConfig || {};
+    const dwc = HS.doubaoworkConfig || {};
     const m = HS.masterAi || {};
     const stTxt = loadingState ? '正在读取实时状态…' : (ag.statusText || '未知');
     const stDet = loadingState ? '正在校验本地连接与已保存凭据' : (ag.statusDetail || '');
@@ -3896,6 +4035,15 @@ function initHub(){
         })() +
         '<div style="font-size:11px;color:var(--text3);line-height:1.5">所有可选 Key 仅存本机已忽略的 <code>harness_hub_config.json</code>，绝不上传或写入日志。</div>' +
       '</div>' +
+      '<div style="padding:10px 12px;border-radius:10px;background:var(--bg2);border:1px solid var(--line);display:flex;flex-direction:column;gap:8px">' +
+        '<div style="font-size:12.2px;font-weight:800">豆包工作 · 官方 CLI 直连（免 Key）/ 可选火山方舟 API</div>' +
+        '<div style="font-size:11.3px;color:var(--text2);line-height:1.5">已接入 <code>@bytedance/doubao-cli</code>：点击「豆包工作」卡片上的 <b>🔑 首次授权</b> 扫码即可直接使用豆包官方账号额度。以下方舟 API 仅在需要走火山方舟推理接入点时选填。</div>' +
+        '<div class="hub-fgrid">' +
+          '<div class="hub-fg"><label>ARK_API_KEY <small>' + (loadingState ? '读取中…' : (dwc.arkApiKeySet ? '已保存 ' + esc(dwc.arkApiKeyMasked) : (dwc.envPresent ? '已检测环境变量' : '未保存'))) + '</small></label><input type="password" id="hcDwArkKey" name="hub_dw_ark_v1" autocomplete="new-password" data-lpignore="true" readonly onfocus="this.removeAttribute(\'readonly\')" placeholder="' + (dwc.arkApiKeySet ? '留空保持不变' : '可选，填后支持后台直连与 Swarm') + '"></div>' +
+          '<div class="hub-fg"><label>方舟默认模型 / 接入点 ID <small>可选，如 ep-...</small></label><input id="hcDwModel" name="hub_dw_model_v1" autocomplete="off" data-lpignore="true" readonly onfocus="this.removeAttribute(\'readonly\')" placeholder="doubao-seed-2-0-pro-260215 或 ep-..."></div>' +
+        '</div>' +
+        '<div class="hub-fg"><label>ARK_BASE_URL <small>默认 https://ark.cn-beijing.volces.com/api/v3</small></label><input id="hcDwBase" name="hub_dw_base_v1" autocomplete="off" data-lpignore="true" readonly onfocus="this.removeAttribute(\'readonly\')" placeholder="https://ark.cn-beijing.volces.com/api/v3"></div>' +
+      '</div>' +
       '<label class="hub-toggle' + (m.fallbackToGlobalAi!==false?' on':'') + '" style="width:fit-content;cursor:pointer"><input type="checkbox" id="hcFallback"' + (m.fallbackToGlobalAi!==false?' checked':'') + ' style="accent-color:var(--violet)"> Antigravity 未直连时允许编排器回落到全局 AI 设置（ai_service.py）</label>' +
       '<div style="font-size:11.5px;color:var(--text3);line-height:1.55">说明：本机 <code>pythonw.exe</code> 独立常驻时不自动继承 IDE 环境变量，需在此显式绑定，或仅在只读模式下浏览本地会话与思维链。</div>';
     if($('#hcAddr')) $('#hcAddr').value = loadingState ? '' : (c.lsAddress || '');
@@ -3903,6 +4051,9 @@ function initHub(){
     if($('#hcDshCustom')) $('#hcDshCustom').value = '';
     if($('#hcDshDs')) $('#hcDshDs').value = '';
     if($('#hcDshOfm')) $('#hcDshOfm').value = '';
+    if($('#hcDwArkKey')) $('#hcDwArkKey').value = '';
+    if($('#hcDwModel')) $('#hcDwModel').value = loadingState ? '' : (dwc.arkModel || '');
+    if($('#hcDwBase')) $('#hcDwBase').value = loadingState ? '' : (dwc.arkBaseUrl || 'https://ark.cn-beijing.volces.com/api/v3');
   }
 
   function openConfigModal(){
@@ -3914,6 +4065,7 @@ function initHub(){
       if(cfg.masterAi) HS.masterAi = cfg.masterAi;
       if(cfg.antigravity) HS.antigravityConfig = cfg.antigravity;
       if(cfg.dsh) HS.dshConfig = cfg.dsh;
+      if(cfg.doubaowork) HS.doubaoworkConfig = cfg.doubaowork;
       if(j.dshForward) HS.dshForward = j.dshForward;
       if(typeof j.antigravityConnected === 'boolean') HS.antigravityConnected = j.antigravityConnected;
       if(j.antigravityProbe){
@@ -3951,7 +4103,7 @@ function initHub(){
             '<button class="btn sm primary" data-hub-import="' + esc(s.id) + '" data-hub-imph="' + esc(curHid) + '">接入中台</button></div>';
         }).join('') + '</div>'
       : '<div style="padding:20px;text-align:center;color:var(--text3);font-size:12.5px">当前未检测到 ' + esc(h.name) + ' 的本地历史会话</div>';
-    $('#hubPmTitle').textContent = '从本机 Harness 导入已有会话（全 4 端实时读取）';
+    $('#hubPmTitle').textContent = '从本机 Harness 导入已有会话（全 ' + (HS.harnesses.length || 5) + ' 端实时读取）';
     $('#hubPmBody').style.whiteSpace = 'normal';
     $('#hubPmBody').innerHTML = tabs + bodyHtml;
     $('#hubPreviewModal').classList.add('on');
@@ -3969,7 +4121,7 @@ function initHub(){
       '<span class="fb-sep"></span>' +
       '<span>运行中 <b>' + (HS.stats.running || 0) + '</b></span>' +
       '<span class="fb-sep"></span>' +
-      '<span>在线 Harness <b>' + (HS.stats.onlineHarnesses || 0) + ' / ' + (HS.stats.totalHarnesses || 4) + '</b></span>' +
+      '<span>在线 Harness <b>' + (HS.stats.onlineHarnesses || 0) + ' / ' + (HS.stats.totalHarnesses || (HS.harnesses.length || 5)) + '</b></span>' +
       (HS.stats.archived ? '<span class="fb-sep"></span><span>已归档 <b>' + HS.stats.archived + '</b></span>' : '') +
     '</div>';
   }
@@ -3983,7 +4135,7 @@ function initHub(){
         '<div class="hub-h-mid"><span class="hub-tier ' + esc(h.tier) + '">' + esc(h.tierLabel) + '</span><span>' + esc(h.statusText) + '</span></div>' +
         '<div class="hub-h-bot"><span class="hub-h-cnt">活跃任务 ' + (h.activeTaskCount || 0) + '</span>' +
           '<div style="display:inline-flex;align-items:center;gap:5px">' +
-            (h.supportsCliLogin ? '<button class="hub-wake-btn" data-hub-login="' + esc(h.id) + '" title="一次性浏览器授权解锁本体云端模型（custom-local:* 本地自定义模型已免登录直连）">🔑 首次授权</button>' : '') +
+            (h.supportsCliLogin ? '<button class="hub-wake-btn" data-hub-login="' + esc(h.id) + '" title="' + (h.id==='antigravity' ? '打开可视化连接与授权状态弹窗' : '打开可视化授权弹窗（零 cmd 黑窗）') + '">' + (h.id==='antigravity' ? '🔑 授权连接' : '🔑 首次授权') + '</button>' : '') +
             '<button class="hub-wake-btn" data-hub-wake="' + esc(h.id) + '">🚀 唤醒</button>' +
           '</div></div>' +
       '</div>';
@@ -4359,6 +4511,7 @@ function initHub(){
           return '<div class="hub-step-line"><span class="hub-step-tag ' + esc(s.cat) + '">' + esc(s.tag) + '</span>' + (s.arg ? '<span class="hub-step-arg">' + esc(s.arg) + '</span>' : '') + '</div>';
         }).join('') + '</div>' : '') +
         '<div class="hub-md">' + renderHubMd(item.replyText) + '</div>' +
+        renderTurnArtifacts(item.artifacts) +
         (showCfgBtn ? '<div><button type="button" class="btn sm primary" data-hub-opencfg="1">⚙ 配置凭据 / 连接</button></div>' : '') +
       '</div>';
     }).join('') +
@@ -4431,6 +4584,7 @@ function initHub(){
             '<span class="hub-sw-r">#' + esc(p.seq || (idx+1)) + ' · ' + esc(p.time || '') + '</span></div>' +
           (p.thinking ? '<div class="hub-cot"><button class="hub-cot-h" data-hub-cot="' + esc(cotKey) + '"><span>💭 思考过程（思维链）</span><span>' + (cotOpen?'收起 ▴':'展开 ▾') + '</span></button>' + (cotOpen?'<div class="hub-cot-b">'+esc(p.thinking)+'</div>':'') + '</div>' : '') +
           '<div class="hub-md">' + renderHubMd(p.body||'') + '</div>' +
+          renderTurnArtifacts(p.artifacts) +
           renderMsgAttachments(p.attachments, true) +
           '<div style="display:flex;gap:7px;flex-wrap:wrap">' +
             (p.sessionId ? '<button class="btn sm" data-hub-wake="' + esc(p.fromHarness||'antigravity') + '">↗ 打开前端 (#' + esc(String(p.sessionId).slice(0,8)) + ')</button>' : '') +
@@ -4620,6 +4774,11 @@ function initHub(){
         customApiKey: ($('#hcDshCustom') ? $('#hcDshCustom').value.trim() : ''),
         deepseekApiKey: ($('#hcDshDs') ? $('#hcDshDs').value.trim() : ''),
         ourFreeModelApiKey: ($('#hcDshOfm') ? $('#hcDshOfm').value.trim() : '')
+      },
+      doubaowork: {
+        arkApiKey: ($('#hcDwArkKey') ? $('#hcDwArkKey').value.trim() : ''),
+        arkModel: ($('#hcDwModel') ? $('#hcDwModel').value.trim() : ''),
+        arkBaseUrl: ($('#hcDwBase') ? $('#hcDwBase').value.trim() : '')
       }
     };
     hubReq('POST', '/api/hub/config', patch).then(function(j){
@@ -4649,6 +4808,245 @@ function initHub(){
         render();
       } else { toast((j && j.error) || '创建失败'); }
     });
+  });
+
+
+  let hubQrTimer = null;
+  let hubQrHarness = '';
+  let hubQrActive = false;
+  let hubAuthMode = 'qr_modal'; // qr_modal | web_auth_modal | bridge_modal
+
+  function switchAuthPane(mode){
+    hubAuthMode = mode;
+    const shell = $('#hubQrBoxShell');
+    const pQr = $('#hubAuthQrPane');
+    const pWeb = $('#hubAuthWebPane');
+    const pAg = $('#hubAuthAgPane');
+    if(shell) shell.style.width = mode === 'web_auth_modal' ? 'min(880px,95vw)' : (mode === 'bridge_modal' ? 'min(540px,94vw)' : 'min(440px,94vw)');
+    if(pQr) pQr.style.display = mode === 'qr_modal' ? 'flex' : 'none';
+    if(pWeb) pWeb.style.display = mode === 'web_auth_modal' ? 'flex' : 'none';
+    if(pAg) pAg.style.display = mode === 'bridge_modal' ? 'flex' : 'none';
+
+    const show = (id, yes) => { const el = $(id); if(el) el.style.display = yes ? 'inline-flex' : 'none'; };
+    show('#hubQrRefreshBtn', mode === 'qr_modal');
+    show('#hubWebOpenBtn', mode === 'web_auth_modal');
+    show('#hubWebDoneBtn', mode === 'web_auth_modal');
+    show('#hubAgWakeBtn', mode === 'bridge_modal');
+    show('#hubAgProbeBtn', mode === 'bridge_modal');
+    show('#hubAgSaveBtn', mode === 'bridge_modal');
+  }
+
+  function setQrModalView(state, message, dataUrl){
+    const ld = $('#hubQrLoading');
+    const img = $('#hubQrImg');
+    const okB = $('#hubQrOkBadge');
+    const st = $('#hubQrStatus');
+    if(st){
+      st.textContent = message || '';
+      st.style.color = state === 'error' ? 'var(--hi)' : (state === 'success' ? 'var(--ok)' : 'var(--text2)');
+      st.style.background = state === 'error' ? 'var(--hi-soft)' : (state === 'success' ? 'var(--ok-soft)' : 'var(--bg2)');
+      st.style.borderColor = state === 'error' ? 'rgba(217,67,83,.35)' : (state === 'success' ? 'rgba(21,148,100,.35)' : 'var(--line)');
+    }
+    if(state === 'success'){
+      if(ld) ld.style.display = 'none';
+      if(img) img.style.display = 'none';
+      if(okB) okB.style.display = 'flex';
+    } else if(dataUrl){
+      if(ld) ld.style.display = 'none';
+      if(okB) okB.style.display = 'none';
+      if(img){ img.src = dataUrl; img.style.display = 'block'; }
+    } else {
+      if(img) img.style.display = 'none';
+      if(okB) okB.style.display = 'none';
+      if(ld){ ld.style.display = 'block'; ld.textContent = state === 'error' ? '二维码获取失败' : '正在生成官方二维码…'; }
+    }
+  }
+
+  function renderAgBridgeModal(d){
+    const box = $('#hubAgStatusBox');
+    const pills = $('#hubAgPills');
+    const hint = $('#hubAgTokHint');
+    const addr = $('#hubAgQuickAddr');
+    const tok = $('#hubAgQuickTok');
+    const ok = !!(d && d.connected);
+    const br = !!(d && d.bridgeConnected);
+    const run = !!(d && d.running);
+    if(box){
+      box.style.background = ok ? 'var(--ok-soft)' : 'var(--mid-soft)';
+      box.style.borderColor = ok ? 'rgba(21,148,100,.35)' : 'rgba(184,121,26,.35)';
+      box.innerHTML = '<b>' + esc((d && d.statusText) || (ok ? '原生直连在线' : '尚未连接')) + '</b><br><span style="color:var(--text2)">' + esc((d && d.statusDetail) || '') + '</span>';
+    }
+    if(pills){
+      const mkPill = (good, label) => '<span class="hub-pill ' + (good ? 'perm' : 'arch') + '" style="font-size:11.5px;padding:3px 9px">' + (good ? '● ' : '○ ') + esc(label) + '</span>';
+      pills.innerHTML =
+        mkPill(run, '桌面客户端' + (run ? '运行中' : '未运行')) +
+        mkPill(br, 'Sidecar 桥接' + (br ? '在线（真气泡）' : '未连接')) +
+        mkPill(ok, 'Language Server ' + (ok ? '已直连' : '未直连'));
+    }
+    if(hint) hint.textContent = (d && d.csrfTokenSet) ? ('已保存 ' + (d.csrfTokenMasked || '')) : '未保存';
+    if(addr && d && d.lsAddress) addr.value = d.lsAddress;
+    if(tok) tok.value = '';
+  }
+
+  function stopQrPolling(){
+    if(hubQrTimer){ clearInterval(hubQrTimer); hubQrTimer = null; }
+  }
+
+  function closeQrModal(skipCancel){
+    stopQrPolling();
+    const hid = hubQrHarness;
+    const mode = hubAuthMode;
+    const wasActive = hubQrActive;
+    hubQrActive = false;
+    const ifr = $('#hubAuthIframe');
+    if(ifr){ ifr.src = 'about:blank'; ifr.style.display = 'none'; }
+    const modal = $('#hubQrModal');
+    if(modal) modal.classList.remove('on');
+    if(!skipCancel && wasActive && hid && (mode === 'qr_modal' || mode === 'web_auth_modal')){
+      hubReq('POST', '/api/hub/cli-login-cancel', {harness: hid}).catch(function(){});
+    }
+  }
+
+  function startQrLoginModal(hid){
+    stopQrPolling();
+    hubQrHarness = hid;
+    hubQrActive = true;
+    const h = getH(hid);
+    const titleEl = $('#hubQrTitle');
+    const modeHint = (hid === 'antigravity') ? 'bridge_modal' : ((hid === 'workbuddy' || hid === 'workbuddy_ai') ? 'web_auth_modal' : 'qr_modal');
+    switchAuthPane(modeHint);
+    if(titleEl){
+      const sub = modeHint === 'bridge_modal' ? '可视化授权与连接管理' : (modeHint === 'web_auth_modal' ? '官方可视化授权界面' : '官方账号扫码授权');
+      titleEl.innerHTML = hIco(hid, 'sm') + '<span>' + esc((h && h.name) || hid) + ' · ' + sub + '</span>';
+    }
+    if(modeHint === 'qr_modal'){
+      setQrModalView('starting', '正在向官方获取高清登录二维码…', '');
+    } else if(modeHint === 'web_auth_modal'){
+      const st = $('#hubWebAuthStatus'), ld = $('#hubWebAuthLoading'), ifr = $('#hubAuthIframe'), ob = $('#hubWebOpenBtn');
+      if(st){ st.textContent = '正在无黑窗启动 ' + ((h && h.name) || hid) + ' 官方可视化授权服务…'; st.style.color = 'var(--text2)'; st.style.background = 'var(--bg2)'; st.style.borderColor = 'var(--line)'; }
+      if(ld){ ld.style.display = 'grid'; ld.textContent = '正在启动官方授权页面（首次约 3~6 秒）…'; }
+      if(ifr){ ifr.style.display = 'none'; ifr.src = 'about:blank'; }
+      if(ob) ob.style.display = 'none';
+    } else {
+      renderAgBridgeModal({connected:false, bridgeConnected:false, running:false, statusText:'正在探测连接…', statusDetail:'正在检查 Antigravity 桌面端与 Sidecar 桥接状态'});
+    }
+    $('#hubQrModal').classList.add('on');
+
+    hubReq('POST', '/api/hub/cli-login', {harness: hid}).then(function(j){
+      if(!hubQrActive || hubQrHarness !== hid) return;
+      if(!j || !j.ok){
+        const errMsg = (j && (j.error || j.message)) || '启动授权界面失败';
+        if(modeHint === 'qr_modal') setQrModalView('error', errMsg, '');
+        else if(modeHint === 'web_auth_modal'){
+          const st = $('#hubWebAuthStatus'), ld = $('#hubWebAuthLoading');
+          if(st){ st.textContent = errMsg; st.style.color = 'var(--hi)'; st.style.background = 'var(--hi-soft)'; st.style.borderColor = 'rgba(217,67,83,.35)'; }
+          if(ld) ld.textContent = '启动失败';
+        }
+        return;
+      }
+      if(j.mode === 'bridge_modal'){
+        switchAuthPane('bridge_modal');
+        renderAgBridgeModal(j);
+        return;
+      }
+      if(j.mode === 'web_auth_modal'){
+        switchAuthPane('web_auth_modal');
+        const st = $('#hubWebAuthStatus'), ld = $('#hubWebAuthLoading'), ifr = $('#hubAuthIframe'), ob = $('#hubWebOpenBtn');
+        if(j.webUrl){
+          if(st){ st.textContent = j.message || '请在下方官方界面完成登录授权'; st.style.color = 'var(--ok)'; st.style.background = 'var(--ok-soft)'; st.style.borderColor = 'rgba(21,148,100,.35)'; }
+          if(ifr){ ifr.src = j.webUrl; ifr.style.display = 'block'; }
+          if(ld) ld.style.display = 'none';
+          if(ob){ ob.href = j.webUrl; ob.style.display = 'inline-flex'; }
+        } else {
+          if(st) st.textContent = j.message || '正在等待服务就绪…';
+        }
+        return;
+      }
+      switchAuthPane('qr_modal');
+      if(j.status === 'success'){
+        hubQrActive = false;
+        setQrModalView('success', j.message || '授权成功！', '');
+        loadOverview(true);
+        setTimeout(function(){ closeQrModal(true); }, 1300);
+        return;
+      }
+      setQrModalView(j.status || 'waiting_scan', j.message || '请使用「豆包」或「飞书」App 扫码确认', j.qrDataUrl || '');
+      hubQrTimer = setInterval(function(){
+        if(!hubQrActive || hubQrHarness !== hid){ stopQrPolling(); return; }
+        hubReq('GET', '/api/hub/cli-login-status?harness=' + encodeURIComponent(hid)).then(function(s){
+          if(!s || !s.ok || !hubQrActive || hubQrHarness !== hid) return;
+          if(s.status === 'success'){
+            stopQrPolling();
+            hubQrActive = false;
+            setQrModalView('success', s.message || '授权成功！已接入官方账号额度', '');
+            toast('豆包工作授权成功！');
+            loadOverview(true);
+            setTimeout(function(){ closeQrModal(true); }, 1400);
+          } else if(s.status === 'error'){
+            stopQrPolling();
+            setQrModalView('error', s.message || '二维码已过期或登录失败，请刷新重试', '');
+          } else if(s.status === 'waiting_scan' && s.qrDataUrl){
+            setQrModalView('waiting_scan', s.message || '请使用「豆包」或「飞书」App 扫码确认', s.qrDataUrl);
+          }
+        }).catch(function(){});
+      }, 1500);
+    }).catch(function(){
+      if(!hubQrActive || hubQrHarness !== hid) return;
+      const errMsg = '请求授权接口失败，请确认本地服务正常运行';
+      if(modeHint === 'qr_modal') setQrModalView('error', errMsg, '');
+      else if(modeHint === 'web_auth_modal'){ const st = $('#hubWebAuthStatus'); if(st) st.textContent = errMsg; }
+    });
+  }
+
+  $('#hubQrClose').addEventListener('click', function(){ closeQrModal(false); });
+  $('#hubQrClose2').addEventListener('click', function(){ closeQrModal(false); });
+  $('#hubQrRefreshBtn').addEventListener('click', function(){ if(hubQrHarness) startQrLoginModal(hubQrHarness); });
+  $('#hubWebDoneBtn').addEventListener('click', function(){
+    const nm = (getH(hubQrHarness) && getH(hubQrHarness).name) || hubQrHarness;
+    closeQrModal(false);
+    toast('已关闭授权页并刷新 ' + nm + ' 状态');
+    loadOverview(true);
+  });
+  $('#hubAgWakeBtn').addEventListener('click', function(){
+    hubReq('POST', '/api/hub/wake', {harness:'antigravity'}).then(function(j){
+      toast((j && (j.message || j.error)) || '已触发唤醒');
+      setTimeout(function(){ hubReq('GET', '/api/hub/cli-login-status?harness=antigravity').then(renderAgBridgeModal); }, 800);
+    });
+  });
+  $('#hubAgProbeBtn').addEventListener('click', function(){
+    hubReq('GET', '/api/hub/cli-login-status?harness=antigravity').then(function(j){
+      if(j && j.ok) renderAgBridgeModal(j);
+      loadOverview(true);
+      toast('已重新探测 Antigravity 连接态');
+    });
+  });
+  $('#hubAgSaveBtn').addEventListener('click', function(){
+    const patch = {
+      antigravity: {
+        lsAddress: ($('#hubAgQuickAddr') ? $('#hubAgQuickAddr').value.trim() : ''),
+        csrfToken: ($('#hubAgQuickTok') ? $('#hubAgQuickTok').value.trim() : '')
+      }
+    };
+    hubReq('POST', '/api/hub/config', patch).then(function(j){
+      if(j && j.ok){
+        toast('已保存并重新测试连接');
+        hubReq('GET', '/api/hub/cli-login-status?harness=antigravity').then(function(s){
+          if(s && s.ok) renderAgBridgeModal(s);
+          loadOverview(true);
+        });
+      } else {
+        toast((j && j.error) || '保存失败');
+      }
+    });
+  });
+  $('#hubQrModal').addEventListener('click', function(e){ if(e.target === e.currentTarget) closeQrModal(false); });
+  $('#hubPmRevealBtn').addEventListener('click', function(){
+    if(!hubPreviewPath) return;
+    hubReq('POST', '/api/hub/artifact-open', {path: hubPreviewPath, reveal: true}).then(function(j){ toast((j && (j.message || j.error)) || '已触发定位'); });
+  });
+  $('#hubPmOpenBtn').addEventListener('click', function(){
+    if(!hubPreviewPath) return;
+    hubReq('POST', '/api/hub/artifact-open', {path: hubPreviewPath, reveal: false}).then(function(j){ toast((j && (j.message || j.error)) || '已触发打开'); });
   });
 
   $('#hubPmClose').addEventListener('click', function(){ $('#hubPreviewModal').classList.remove('on'); });
@@ -4693,7 +5091,7 @@ function initHub(){
     if(loginBtn){
       e.stopPropagation();
       const hid = loginBtn.dataset.hubLogin;
-      hubReq('POST', '/api/hub/cli-login', {harness:hid}).then(function(j){ toast((j && (j.message || j.error)) || '操作完成'); });
+      startQrLoginModal(hid);
       return;
     }
     const hCard = e.target.closest('[data-hub-hsel]');
@@ -4855,13 +5253,21 @@ function initHub(){
     if(stBtn){ saveLiveDraftDom(); HS.openSteps[stBtn.dataset.hubSteps] = !HS.openSteps[stBtn.dataset.hubSteps]; render(); return; }
     const rt = e.target.closest('[data-hub-rt]');
     if(rt){ saveLiveDraftDom(); HS.openRouter[rt.dataset.hubRt] = !HS.openRouter[rt.dataset.hubRt]; render(); return; }
+    const artRev = e.target.closest('[data-hub-art-reveal]');
+    if(artRev){
+      e.stopPropagation();
+      const rp = artRev.dataset.hubArtReveal;
+      if(!rp) return;
+      hubReq('POST', '/api/hub/artifact-open', {path: rp, reveal: true}).then(function(j){ toast((j && (j.message || j.error)) || '已触发定位'); });
+      return;
+    }
     const art = e.target.closest('[data-hub-art]');
     if(art){
       if(!art.dataset.hubArt){ toast('无本地文件路径'); return; }
       hubReq('GET', '/api/hub/artifact?path=' + encodeURIComponent(art.dataset.hubArt)).then(function(j){
         if(j && j.ok){
-          if(j.isImage && j.url) openImagePreview(j.name, j.url, fmtSize(j.size) + ' · ' + j.path);
-          else openPreview('产物预览 · ' + j.name, j.content);
+          if(j.isImage && j.url) openImagePreview(j.name, j.url, fmtSize(j.size) + ' · ' + j.path, j.path);
+          else openPreview('产物预览 · ' + j.name, j.content, j.path, !!j.canOpen);
         } else toast((j && j.error) || '读取失败');
       });
       return;
@@ -5283,6 +5689,7 @@ function initHub(){
 
   window.__hub = {
     render: render,
+    closeQrModal: function(){ closeQrModal(false); },
     onEnter: function(){
       if(document.querySelector('#viewDash .hub-canvas')){
         updateFocusCounts();
@@ -5295,6 +5702,7 @@ function initHub(){
           HS.antigravityConnected = !!j.antigravityConnected;
           HS.antigravityConfig = j.antigravityConfig || {};
           HS.dshConfig = j.dshConfig || {};
+      HS.doubaoworkConfig = j.doubaoworkConfig || {};
           HS.stats = j.stats || HS.stats;
           syncTopMasterBtn();
           const strip = document.querySelector('#viewDash .hub-strip');

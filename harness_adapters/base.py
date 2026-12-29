@@ -9,8 +9,102 @@ Harness 统一适配器抽象基类（Meta-Harness Hub · BaseHarnessAdapter）
 import abc
 import ctypes
 import os
+import re
 import subprocess
+import urllib.parse
 from typing import Any, Dict, List, Optional
+
+_IMAGE_EXTS_BASE = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg", ".ico"}
+_ARTIFACT_DENY_SUBSTRS = (
+    ".env", "_config.json", "secrets", "credentials", "login data",
+    "cookies", "cookie_store", "key-fallback", "id_rsa", ".pem", ".key",
+    "\\.git\\", "/.git/", "harness_hub_config", "global_ai_config",
+    "desktop_widget_config", "config.local.json", "cloud_tokens.json",
+)
+_ARTIFACT_EXTS = {
+    ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg",
+    ".html", ".htm", ".md", ".txt", ".pdf", ".json", ".csv", ".tsv",
+    ".xlsx", ".xls", ".docx", ".doc", ".pptx", ".ppt", ".zip", ".7z",
+    ".py", ".js", ".mjs", ".ts", ".tsx", ".jsx", ".css", ".lua", ".sql",
+    ".xml", ".yaml", ".yml", ".log", ".mp4", ".mp3", ".wav", ".spine",
+}
+
+
+def _is_safe_artifact_candidate(path: str) -> bool:
+    if not path:
+        return False
+    low = path.replace("/", "\\").lower()
+    if any(bad in low for bad in _ARTIFACT_DENY_SUBSTRS):
+        return False
+    ext = os.path.splitext(low)[1]
+    if ext not in _ARTIFACT_EXTS:
+        return False
+    return os.path.isfile(path)
+
+
+def extract_artifacts_from_message(msg: Dict[str, Any], project_path: str = "", limit: int = 12) -> List[Dict[str, Any]]:
+    """从单条 assistant 消息（artifacts/steps/正文）提取真实存在的本机产物文件。"""
+    if not isinstance(msg, dict):
+        return []
+    found: List[Dict[str, Any]] = []
+    seen = set()
+
+    def _add(raw_p: str) -> None:
+        if len(found) >= limit:
+            return
+        s = str(raw_p or "").strip().strip("`\"'()[]<>，。；：、")
+        if not s:
+            return
+        if s.lower().startswith("file:///"):
+            s = urllib.parse.unquote(s[8:])
+            if os.name == "nt":
+                s = s.replace("/", "\\")
+        # 去除行号后缀如 foo.py#L10-L20
+        s = re.sub(r"#L\d+(?:-L?\d+)?$", "", s)
+        s = re.sub(r"\\\\", r"\\", s)
+        cand = s
+        if not os.path.isabs(cand) and project_path and os.path.isdir(project_path):
+            cand = os.path.join(project_path, cand)
+        if not os.path.isabs(cand):
+            return
+        norm = os.path.normpath(os.path.abspath(cand))
+        key = norm.lower()
+        if key in seen or not _is_safe_artifact_candidate(norm):
+            return
+        seen.add(key)
+        ext = os.path.splitext(norm)[1].lower()
+        try:
+            sz = os.path.getsize(norm)
+        except Exception:
+            sz = 0
+        found.append({
+            "name": os.path.basename(norm),
+            "path": norm,
+            "kind": ext.lstrip(".") or "file",
+            "size": sz,
+            "isImage": ext in _IMAGE_EXTS_BASE,
+        })
+
+    # 1. 显式 artifacts 字段
+    for a in (msg.get("artifacts") or []):
+        if isinstance(a, dict) and a.get("path"):
+            _add(a["path"])
+
+    # 2. steps 中的写入/编辑/生成路径
+    for st in (msg.get("steps") or []):
+        lbl = str((st.get("label") if isinstance(st, dict) else st) or "")
+        for m in re.finditer(r"([A-Za-z]:[\\/][^\s`\"'|<>()]+?\.[a-zA-Z0-9]{1,8})", lbl):
+            _add(m.group(1))
+
+    # 3. 正文中的 file:/// 链接与 Windows 绝对路径
+    txt = str(msg.get("text") or "")
+    if txt:
+        for m in re.finditer(r"file:///([A-Za-z]:/[^\s)\]`\"'<>#]+(?:#L\d+(?:-L?\d+)?)?)", txt):
+            _add("file:///" + m.group(1))
+        for m in re.finditer(r"([A-Za-z]:[\\/][^\s`\"'|<>()\[\]*?]+?\.[a-zA-Z0-9]{1,8})", txt):
+            _add(m.group(1))
+
+    return found
 
 
 def compact_turn_messages(messages: List[Dict[str, Any]], max_turns: int = 120) -> List[Dict[str, Any]]:
@@ -21,9 +115,11 @@ def compact_turn_messages(messages: List[Dict[str, Any]], max_turns: int = 120) 
     cur_thinking_seen = set()
     cur_steps: List[Dict[str, Any]] = []
     cur_texts: List[str] = []
+    cur_artifacts: List[Dict[str, Any]] = []
+    cur_art_seen = set()
 
     def _flush() -> None:
-        nonlocal cur, cur_thinking_blocks, cur_thinking_seen, cur_steps, cur_texts
+        nonlocal cur, cur_thinking_blocks, cur_thinking_seen, cur_steps, cur_texts, cur_artifacts, cur_art_seen
         if not cur:
             return
         blocks = cur_thinking_blocks[-20:]
@@ -31,13 +127,17 @@ def compact_turn_messages(messages: List[Dict[str, Any]], max_turns: int = 120) 
         cur["thinking"] = "\n\n---\n\n".join(blocks)[:6000] if blocks else ""
         cur["steps"] = cur_steps[:40]
         cur["text"] = "\n\n".join(cur_texts)[:8000] if cur_texts else ""
-        if cur["text"] or blocks or cur["steps"] or cur.get("status") in ("running", "error"):
+        if cur_artifacts:
+            cur["artifacts"] = cur_artifacts[:12]
+        if cur["text"] or blocks or cur["steps"] or cur_artifacts or cur.get("status") in ("running", "error"):
             compacted.append(cur)
         cur = None
         cur_thinking_blocks = []
         cur_thinking_seen = set()
         cur_steps = []
         cur_texts = []
+        cur_artifacts = []
+        cur_art_seen = set()
 
     for m in messages or []:
         if not isinstance(m, dict):
@@ -102,6 +202,16 @@ def compact_turn_messages(messages: List[Dict[str, Any]], max_turns: int = 120) 
             for s in steps:
                 if len(cur_steps) < 40:
                     cur_steps.append(s)
+
+        arts = m.get("artifacts")
+        if isinstance(arts, list) and arts:
+            for a in arts:
+                if not isinstance(a, dict) or not a.get("path"):
+                    continue
+                ak = str(a["path"]).lower()
+                if ak not in cur_art_seen and len(cur_artifacts) < 12:
+                    cur_art_seen.add(ak)
+                    cur_artifacts.append(a)
 
         txt = str(m.get("text") or "").strip()
         if txt:
@@ -214,6 +324,14 @@ class BaseHarnessAdapter(abc.ABC):
     def launch_cli_login(self) -> Dict[str, Any]:
         """打开该 Harness 官方 CLI 登录终端（仅限需 CLI /login 的适配器覆写）。"""
         return {"ok": False, "error": f"{self.name} 无需单独 CLI 登录"}
+
+    def get_cli_login_status(self) -> Dict[str, Any]:
+        """查询该 Harness 进行中的可视化扫码登录状态。"""
+        return {"ok": True, "status": "idle"}
+
+    def cancel_cli_login(self) -> Dict[str, Any]:
+        """取消该 Harness 进行中的可视化扫码登录流程。"""
+        return {"ok": True}
 
     @abc.abstractmethod
     def probe(self) -> Dict[str, Any]:

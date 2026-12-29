@@ -1106,6 +1106,10 @@ def dispatch_hub_api(method, full_path, body_bytes=b""):
             ap = (qs.get("path") or [""])[0]
             res = harness_hub_service.read_artifact(ap)
             return (200 if res.get("ok") else 400), res
+        if clean_path == "/api/hub/cli-login-status":
+            hid = (qs.get("harness") or [""])[0]
+            res = harness_hub_service.get_cli_login_status(hid)
+            return (200 if res.get("ok") else 400), res
         return 404, {"ok": False, "error": "not found"}
 
     if method == "POST":
@@ -1123,6 +1127,12 @@ def dispatch_hub_api(method, full_path, body_bytes=b""):
             return (200 if res.get("ok") else 400), res
         if clean_path == "/api/hub/cli-login":
             res = harness_hub_service.launch_cli_login(str(j.get("harness") or ""))
+            return (200 if res.get("ok") else 400), res
+        if clean_path == "/api/hub/cli-login-cancel":
+            res = harness_hub_service.cancel_cli_login(str(j.get("harness") or ""))
+            return (200 if res.get("ok") else 400), res
+        if clean_path == "/api/hub/artifact-open":
+            res = harness_hub_service.open_artifact_local(str(j.get("path") or ""), reveal=bool(j.get("reveal", True)))
             return (200 if res.get("ok") else 400), res
         if clean_path == "/api/hub/tasks/create":
             res = harness_hub_service.create_single_task(j)
@@ -1200,6 +1210,15 @@ def handle_tunnel_request(req_obj):
         with open(info["path"], "rb") as fb:
             raw_b = fb.read()
         return 200, raw_b, info.get("mime") or "application/octet-stream", {}
+
+    if clean_path == "/api/hub/artifact-raw" and method == "GET":
+        ap = (urllib.parse.parse_qs(urllib.parse.urlsplit(path).query).get("path") or [""])[0]
+        info = harness_hub_service.get_artifact_raw(ap)
+        if not info.get("ok"):
+            return int(info.get("status") or 403), json.dumps({"ok": False, "error": info.get("error") or "forbidden"}, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8", {}
+        with open(info["path"], "rb") as f:
+            raw_bytes = f.read()
+        return 200, raw_bytes, info["mime"], {"Cache-Control": "private, max-age=3600"}
 
     if clean_path.startswith("/api/hub/"):
         code, res = dispatch_hub_api(method, path, body_bytes=body)
@@ -1477,6 +1496,15 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == "/api/widget/today":
             return self._json(200, _get_widget_today())
+
+        if path.startswith("/api/hub/artifact-raw"):
+            ap = (urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get("path") or [""])[0]
+            info = harness_hub_service.get_artifact_raw(ap)
+            if not info.get("ok"):
+                return self._json(int(info.get("status") or 403), {"ok": False, "error": info.get("error") or "forbidden"})
+            with open(info["path"], "rb") as f:
+                raw_bytes = f.read()
+            return self._send(200, raw_bytes, info["mime"], extra_headers={"Cache-Control": "private, max-age=3600"})
 
         if path.startswith("/api/hub/attachments/"):
             rel = urllib.parse.unquote(path[len("/api/hub/attachments/"):])

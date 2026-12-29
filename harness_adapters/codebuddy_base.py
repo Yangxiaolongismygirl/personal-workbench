@@ -14,6 +14,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import sqlite3
 import subprocess
 import tempfile
@@ -27,6 +28,14 @@ from .base import BaseHarnessAdapter, compact_turn_messages
 
 _RUNS_LOCK = threading.Lock()
 _ACTIVE_RUNS: Dict[str, Dict[str, Any]] = {}
+_LOGIN_LOCK = threading.Lock()
+_LOGIN_SERVERS: Dict[str, Dict[str, Any]] = {}
+
+
+def _find_free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
 
 CLI_PERMISSIONS = [
     "default（按需审批）",
@@ -259,8 +268,22 @@ class CodeBuddyFamilyAdapter(BaseHarnessAdapter):
         ])
         return "\r\n".join(lines) + "\r\n"
 
+    def _stop_login_server(self) -> None:
+        with _LOGIN_LOCK:
+            rec = _LOGIN_SERVERS.pop(self.id, None)
+        proc = rec.get("proc") if isinstance(rec, dict) else None
+        if proc is not None and proc.poll() is None:
+            try:
+                proc.terminate()
+                proc.wait(timeout=3)
+            except Exception:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+
     def launch_cli_login(self) -> Dict[str, Any]:
-        """打开完整版官方 CodeBuddy CLI 交互终端，供用户完成一次持久化授权。"""
+        """无黑窗启动官方 CodeBuddy Web UI (--serve)，嵌入工作台可视化授权弹窗。"""
         cli_mjs, prod_json, bash_exe = self._cli_paths()
         if not cli_mjs or not bash_exe:
             return {"ok": False, "error": f"未找到 {self.name} 官方 CLI 或自带 PortableGit bash"}
@@ -283,22 +306,132 @@ class CodeBuddyFamilyAdapter(BaseHarnessAdapter):
                 )
                 if cfgs:
                     prod_json = cfgs[0]
-        cmd_path = os.path.join(tempfile.gettempdir(), f"wb_cli_login_{self.id}.cmd")
-        cmd_content = self._build_cli_login_cmd(node_exe, full_cli_entry, bash_exe, prod_json)
+
+        self._stop_login_server()
+        port = _find_free_port()
+        env = dict(os.environ)
+        for k in ("CODEBUDDY_FORCE_HEADLESS_BUNDLE", "CODEBUDDY_FORCE_LITE_WB_BUNDLE", "CODEBUDDY_BASE_URL", "CODEBUDDY_API_KEY"):
+            env.pop(k, None)
+        env["CODEBUDDY_CODE_GIT_BASH_PATH"] = bash_exe
+        if prod_json:
+            env["ACC_PRODUCT_CONFIG_PATH"] = prod_json
+        if self.id == "workbuddy_ai":
+            proxy_url = self._system_proxy_url()
+            if proxy_url and not env.get("HTTPS_PROXY") and not env.get("https_proxy"):
+                env["HTTPS_PROXY"] = proxy_url
+            if proxy_url and not env.get("HTTP_PROXY") and not env.get("http_proxy"):
+                env["HTTP_PROXY"] = proxy_url
+
+        work_cwd = self.home_dir if os.path.isdir(self.home_dir) else os.path.expanduser("~")
+        kw: Dict[str, Any] = {
+            "cwd": work_cwd,
+            "env": env,
+            "stdin": subprocess.DEVNULL,
+            "stdout": subprocess.PIPE,
+            "stderr": subprocess.STDOUT,
+        }
+        if os.name == "nt":
+            kw["creationflags"] = 0x08000000  # CREATE_NO_WINDOW
+
         try:
-            with open(cmd_path, "w", encoding="utf-8") as f:
-                f.write(cmd_content)
-            work_cwd = self.home_dir if os.path.isdir(self.home_dir) else os.path.expanduser("~")
-            kw: Dict[str, Any] = {"cwd": work_cwd}
-            if os.name == "nt":
-                kw["creationflags"] = 0x00000010  # CREATE_NEW_CONSOLE
-            subprocess.Popen(["cmd.exe", "/k", cmd_path], **kw)
+            proc = subprocess.Popen(
+                [node_exe, full_cli_entry, "--serve", "--port", str(port), "--host", "127.0.0.1"],
+                **kw,
+            )
+        except Exception as e:
+            return {"ok": False, "error": f"启动 {self.name} 可视化授权服务失败：{e}"}
+
+        state: Dict[str, Any] = {
+            "proc": proc,
+            "port": port,
+            "status": "starting",
+            "webUrl": "",
+            "message": f"正在启动 {self.name} 官方可视化授权页…",
+            "lines": [],
+        }
+        with _LOGIN_LOCK:
+            _LOGIN_SERVERS[self.id] = state
+
+        ready_evt = threading.Event()
+
+        def _watch_serve() -> None:
+            try:
+                if proc.stdout:
+                    for raw in iter(proc.stdout.readline, b""):
+                        ln = raw.decode("utf-8", "replace").strip()
+                        if not ln:
+                            continue
+                        with _LOGIN_LOCK:
+                            cur = _LOGIN_SERVERS.get(self.id)
+                            if cur is not state:
+                                return
+                            state["lines"].append(ln)
+                            m_url = re.search(r"(http://127\.0\.0\.1:\d+/\?password=[^\s]+)", ln)
+                            if m_url:
+                                state["webUrl"] = m_url.group(1)
+                                state["status"] = "ready"
+                                state["message"] = f"已启动 {self.name} 官方可视化授权页，请在下方界面完成登录（关闭窗口后自动停止临时服务）"
+                                ready_evt.set()
+                rc = proc.wait()
+            except Exception as exc:
+                with _LOGIN_LOCK:
+                    if _LOGIN_SERVERS.get(self.id) is state:
+                        state["status"] = "error"
+                        state["message"] = f"授权服务异常：{exc}"
+                ready_evt.set()
+                return
+            with _LOGIN_LOCK:
+                if _LOGIN_SERVERS.get(self.id) is state and state["status"] != "cancelled":
+                    if not state["webUrl"]:
+                        tail = " | ".join(state["lines"][-3:])[:220]
+                        state["status"] = "error"
+                        state["message"] = tail or f"授权服务意外退出（rc={rc}）"
+                    else:
+                        state["status"] = "closed"
+                        state["message"] = "授权服务已结束"
+            ready_evt.set()
+
+        threading.Thread(target=_watch_serve, daemon=True).start()
+        ready_evt.wait(timeout=12.0)
+
+        with _LOGIN_LOCK:
+            st = state.get("status") or "starting"
+            url = state.get("webUrl") or ""
+            msg = state.get("message") or ""
+
+        if st == "error" and not url:
+            self._stop_login_server()
+            return {"ok": False, "mode": "web_auth_modal", "harness": self.id, "error": msg or "启动授权页失败"}
+        return {
+            "ok": True,
+            "mode": "web_auth_modal",
+            "harness": self.id,
+            "status": "ready" if url else st,
+            "webUrl": url,
+            "message": msg,
+        }
+
+    def get_cli_login_status(self) -> Dict[str, Any]:
+        with _LOGIN_LOCK:
+            st = _LOGIN_SERVERS.get(self.id)
+            if not st:
+                return {"ok": True, "mode": "web_auth_modal", "harness": self.id, "status": "idle", "webUrl": "", "message": ""}
             return {
                 "ok": True,
-                "message": f"已打开 {self.name} 完整版官方 CLI 授权终端，按界面引导（或输入 /login 回车）完成一次浏览器授权即可永久记住",
+                "mode": "web_auth_modal",
+                "harness": self.id,
+                "status": st.get("status") or "idle",
+                "webUrl": st.get("webUrl") or "",
+                "message": st.get("message") or "",
             }
-        except Exception as e:
-            return {"ok": False, "error": f"打开 {self.name} CLI 登录终端失败：{e}"}
+
+    def cancel_cli_login(self) -> Dict[str, Any]:
+        with _LOGIN_LOCK:
+            st = _LOGIN_SERVERS.get(self.id)
+            if st:
+                st["status"] = "cancelled"
+        self._stop_login_server()
+        return {"ok": True, "mode": "web_auth_modal", "harness": self.id, "status": "cancelled"}
 
     def list_models_and_modes(self) -> Dict[str, Any]:
         models: List[str] = []

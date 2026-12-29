@@ -30,8 +30,9 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import ai_service
 from harness_adapters.antigravity_adapter import AntigravityAdapter
-from harness_adapters.base import BaseHarnessAdapter
+from harness_adapters.base import BaseHarnessAdapter, extract_artifacts_from_message
 from harness_adapters.dsh_adapter import DSHAdapter
+from harness_adapters.doubaowork_adapter import DoubaoWorkAdapter
 from harness_adapters.workbuddy_adapter import WorkBuddyAdapter
 from harness_adapters.workbuddy_ai_adapter import WorkBuddyAIAdapter
 
@@ -68,6 +69,11 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         "deepseekApiKey": "",
         "ourFreeModelApiKey": "",
     },
+    "doubaowork": {
+        "arkApiKey": "",
+        "arkBaseUrl": "https://ark.cn-beijing.volces.com/api/v3",
+        "arkModel": "",
+    },
 }
 
 DEFAULT_STATE: Dict[str, Any] = {
@@ -77,7 +83,7 @@ DEFAULT_STATE: Dict[str, Any] = {
     "updatedAt": 0,
 }
 
-ADAPTER_ORDER = ["antigravity", "workbuddy", "dsh", "workbuddy_ai"]
+ADAPTER_ORDER = ["antigravity", "workbuddy", "dsh", "workbuddy_ai", "doubaowork"]
 
 
 def _now_iso() -> str:
@@ -140,6 +146,8 @@ def get_config(mask_secret: bool = True) -> Dict[str, Any]:
             cfg["antigravity"].update(raw["antigravity"])
         if isinstance(raw.get("dsh"), dict):
             cfg["dsh"].update(raw["dsh"])
+        if isinstance(raw.get("doubaowork"), dict):
+            cfg["doubaowork"].update(raw["doubaowork"])
         if mask_secret:
             tok = str(cfg["antigravity"].get("csrfToken") or "")
             cfg["antigravity"]["csrfTokenSet"] = bool(tok)
@@ -161,6 +169,11 @@ def get_config(mask_secret: bool = True) -> Dict[str, Any]:
             cfg["dsh"]["ourFreeModelApiKeySet"] = bool(ok_key)
             cfg["dsh"]["ourFreeModelApiKeyMasked"] = _mask_key(ok_key)
             cfg["dsh"]["ourFreeModelApiKey"] = ""
+            ak = str(cfg["doubaowork"].get("arkApiKey") or "")
+            cfg["doubaowork"]["arkApiKeySet"] = bool(ak)
+            cfg["doubaowork"]["arkApiKeyMasked"] = _mask_key(ak)
+            cfg["doubaowork"]["arkApiKey"] = ""
+            cfg["doubaowork"]["envPresent"] = bool(os.environ.get("ARK_API_KEY"))
         return cfg
 
 
@@ -196,6 +209,16 @@ def save_config(patch: Dict[str, Any]) -> Dict[str, Any]:
                     cur["dsh"]["ourFreeModelApiKey"] = ""
                 elif str(dsh_p.get("ourFreeModelApiKey") or "").strip():
                     cur["dsh"]["ourFreeModelApiKey"] = str(dsh_p["ourFreeModelApiKey"]).strip()
+            if isinstance(patch.get("doubaowork"), dict):
+                dw_p = patch["doubaowork"]
+                if "arkBaseUrl" in dw_p:
+                    cur["doubaowork"]["arkBaseUrl"] = str(dw_p.get("arkBaseUrl") or "").strip() or "https://ark.cn-beijing.volces.com/api/v3"
+                if "arkModel" in dw_p:
+                    cur["doubaowork"]["arkModel"] = str(dw_p.get("arkModel") or "").strip()
+                if dw_p.get("clearArkKey"):
+                    cur["doubaowork"]["arkApiKey"] = ""
+                elif str(dw_p.get("arkApiKey") or "").strip():
+                    cur["doubaowork"]["arkApiKey"] = str(dw_p["arkApiKey"]).strip()
         _save_json_atomic(CONFIG_FILE, cur)
         return {"ok": True, "config": get_config(mask_secret=True)}
 
@@ -208,6 +231,7 @@ def _build_adapters() -> Dict[str, BaseHarnessAdapter]:
         "workbuddy": WorkBuddyAdapter(icon_data_url=icons.get("workbuddy") or ""),
         "dsh": DSHAdapter(config=cfg.get("dsh") or {}, icon_data_url=icons.get("dsh") or ""),
         "workbuddy_ai": WorkBuddyAIAdapter(icon_data_url=icons.get("workbuddy_ai") or ""),
+        "doubaowork": DoubaoWorkAdapter(config=cfg.get("doubaowork") or {}, icon_data_url=icons.get("doubaowork") or ""),
     }
 
 
@@ -437,6 +461,7 @@ def get_overview() -> Dict[str, Any]:
         "antigravityConnected": bool(ag_desc.get("apiConnected")),
         "antigravityConfig": cfg["antigravity"],
         "dshConfig": cfg["dsh"],
+        "doubaoworkConfig": cfg["doubaowork"],
         "stats": {
             "total": len(tasks),
             "running": running_n,
@@ -461,6 +486,22 @@ def launch_cli_login(harness_id: str) -> Dict[str, Any]:
     if not ad:
         return {"ok": False, "error": f"未知 Harness：{harness_id}"}
     return ad.launch_cli_login()
+
+
+def get_cli_login_status(harness_id: str) -> Dict[str, Any]:
+    adapters = _build_adapters()
+    ad = adapters.get(harness_id)
+    if not ad:
+        return {"ok": False, "error": f"未知 Harness：{harness_id}"}
+    return ad.get_cli_login_status()
+
+
+def cancel_cli_login(harness_id: str) -> Dict[str, Any]:
+    adapters = _build_adapters()
+    ad = adapters.get(harness_id)
+    if not ad:
+        return {"ok": False, "error": f"未知 Harness：{harness_id}"}
+    return ad.cancel_cli_login()
 
 
 def _refresh_single_task_locked(task: Dict[str, Any], adapters: Dict[str, BaseHarnessAdapter]) -> bool:
@@ -556,6 +597,8 @@ def _refresh_single_task_locked(task: Dict[str, Any], adapters: Dict[str, BaseHa
     if polled.get("artifacts") is not None:
         task["artifacts"] = polled["artifacts"]
         changed = True
+    if _enrich_task_artifacts(task):
+        changed = True
     if polled.get("summary") and (not task.get("title") or task["title"].startswith("会话 ")):
         task["title"] = polled["summary"][:80]
         changed = True
@@ -632,6 +675,7 @@ def import_native_session(harness_id: str, session_id: str) -> Dict[str, Any]:
             "createdAt": _now_iso(),
             "updatedAt": _now_hm(),
         }
+        _enrich_task_artifacts(task)
         st["tasks"].insert(0, task)
         _save_state(st)
         return {"ok": True, "task": copy.deepcopy(task), "existed": False}
@@ -882,6 +926,9 @@ def create_single_task(payload: Dict[str, Any]) -> Dict[str, Any]:
     user_msg: Dict[str, Any] = {"role": "user", "text": display_text, "createdAt": _now_iso()}
     if attachments:
         user_msg["attachments"] = attachments
+    init_msgs: List[Dict[str, Any]] = [decision, user_msg]
+    if isinstance(res.get("assistantMessage"), dict):
+        init_msgs.append(res["assistantMessage"])
     task = {
         "id": _uid("t"),
         "kind": "single",
@@ -894,16 +941,13 @@ def create_single_task(payload: Dict[str, Any]) -> Dict[str, Any]:
         "mode": mode,
         "permission": permission,
         "teamEnabled": team_enabled,
-        "status": "running",
+        "status": res.get("initialStatus") or "running",
         "archived": False,
         "syncedNative": bool(res.get("syncedNative")),
         "cotSource": ad.cot_support,
-        "messages": [
-            decision,
-            user_msg,
-        ],
+        "messages": init_msgs,
         "artifacts": [],
-        "lastPreview": display_text.replace("\n", " ")[:90],
+        "lastPreview": (str(res["assistantMessage"].get("text") or "")[:90] if isinstance(res.get("assistantMessage"), dict) else display_text.replace("\n", " ")[:90]),
         "createdAt": _now_iso(),
         "updatedAt": _now_hm(),
     }
@@ -969,11 +1013,13 @@ def send_task_message(task_id: str, text: str, attachments: Optional[List[Dict[s
             )
             if not res.get("ok"):
                 return {"ok": False, "error": res.get("error") or "续接发送失败", "needConfig": bool(res.get("needConfig"))}
-            user_entry: Dict[str, Any] = {"role": "user", "text": display_text, "createdAt": _now_iso(), "localPending": True}
+            user_entry: Dict[str, Any] = {"role": "user", "text": display_text, "createdAt": _now_iso(), "localPending": not isinstance(res.get("assistantMessage"), dict)}
             if clean_atts:
                 user_entry["attachments"] = clean_atts
             task.setdefault("messages", []).append(user_entry)
-            task["status"] = "running"
+            if isinstance(res.get("assistantMessage"), dict):
+                task["messages"].append(res["assistantMessage"])
+            task["status"] = res.get("initialStatus") or "running"
             task["lastError"] = ""
             task["lastPreview"] = display_text.replace("\n", " ")[:90]
             task["updatedAt"] = _now_hm()
@@ -1114,7 +1160,7 @@ def plan_collab(goal: str, project_id: str = "") -> Dict[str, Any]:
             "你是个人工作台多 Harness 中控台的主协调 AI（Gemini Helium）。"
             "根据用户给出的协作目标，输出严格 JSON（不要 markdown 代码块）："
             '{"title":"简短标题","roles":[{"id":"r1","handle":"feature-dev","name":"角色中文名","harness":"antigravity","model":"Gemini Neon","mode":"High","permission":"安全操作自动 · 高危确认","sessionMode":"new","teamEnabled":true,"prompt":"角色任务说明"}],"edges":[{"id":"e1","from":"start","to":"nd_r1","mode":"派发任务","isFeedback":false,"maxRounds":0}]}。'
-            "可选 harness 包含：antigravity、workbuddy、dsh、workbuddy_ai（全部 4 端已直连在线）。"
+            "可选 harness 包含：antigravity、workbuddy、dsh、workbuddy_ai、doubaowork。"
             "可编排 2~3 个不同或相同的角色并包含一条审核打回修改的 isFeedback=true,maxRounds=3 回环边。"
         )
         try:
@@ -2012,6 +2058,7 @@ def start_collab(payload: Dict[str, Any]) -> Dict[str, Any]:
             "createdAt": _now_iso(),
             "updatedAt": _now_hm(),
         }
+        _enrich_task_artifacts(task)
         st["tasks"].insert(0, task)
         _save_state(st)
 
@@ -2046,35 +2093,152 @@ def resume_collab_gate(task_id: str, node_id: str) -> Dict[str, Any]:
     return {"ok": True, "task": copy.deepcopy(task)}
 
 
-def read_artifact(path: str) -> Dict[str, Any]:
+_SAFE_OPEN_EXTS = {
+    ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg",
+    ".html", ".htm", ".md", ".txt", ".pdf", ".json", ".csv", ".tsv",
+    ".xlsx", ".xls", ".docx", ".doc", ".pptx", ".ppt", ".log", ".xml", ".yaml", ".yml",
+    ".mp4", ".mp3", ".wav",
+}
+_SECRET_FILE_PATTERNS = (
+    ".env", "harness_hub_config.json", "global_ai_config.json",
+    "desktop_widget_config.json", "config.local.json", "cloud_tokens.json",
+    "hub_antigravity_bridge.json", "login data", "cookies", "cookie_store",
+    ".pem", ".key", "id_rsa", "\\.git\\", "/.git/",
+)
+
+
+def _allowed_artifact_roots() -> List[str]:
+    roots = [
+        os.path.normpath(os.path.abspath(ROOT)),
+        os.path.normpath(os.path.abspath(HUB_UPLOADS_DIR)),
+        os.path.normpath(os.path.abspath(os.path.expanduser(r"~\.gemini\antigravity\brain"))),
+        os.path.normpath(os.path.abspath(os.path.expandvars(r"%LOCALAPPDATA%\DoubaoWork\User Data\Default\.doubaowork\agent_mode\workspace\.sessions"))),
+    ]
+    try:
+        st = _load_state()
+        for p in st.get("projects") or []:
+            pp = str((p or {}).get("path") or "").strip()
+            if pp and os.path.isdir(pp):
+                roots.append(os.path.normpath(os.path.abspath(pp)))
+    except Exception:
+        pass
+    seen = set()
+    uniq = []
+    for r in roots:
+        kl = r.lower()
+        if kl not in seen:
+            seen.add(kl)
+            uniq.append(r)
+    return uniq
+
+
+def _validate_artifact_path(path: str) -> Tuple[bool, str, str]:
     raw_p = str(path or "").strip()
     if not raw_p:
-        return {"ok": False, "error": "缺少文件路径"}
+        return False, "", "缺少文件路径"
     norm = os.path.normpath(os.path.abspath(raw_p))
-    allowed_roots = [
-        os.path.normpath(os.path.abspath(ROOT)),
-        os.path.normpath(os.path.abspath(os.path.expanduser(r"~\.gemini\antigravity\brain"))),
-    ]
-    if not any(norm.lower().startswith(r.lower() + os.sep) or norm.lower() == r.lower() for r in allowed_roots):
-        return {"ok": False, "error": "安全边界：仅允许预览工作台与 Antigravity brain 目录内的产物"}
+    low = norm.replace("/", "\\").lower()
+    if any(pat in low for pat in _SECRET_FILE_PATTERNS):
+        return False, "", "安全边界：禁止访问敏感配置文件或密钥文件"
+    allowed = _allowed_artifact_roots()
+    in_root = False
+    for r in allowed:
+        try:
+            if os.path.commonpath([r, norm]).lower() == r.lower():
+                in_root = True
+                break
+        except ValueError:
+            continue
+    if not in_root:
+        return False, "", "安全边界：仅允许访问工作台、已登记项目与会话产物目录"
     if not os.path.isfile(norm):
-        return {"ok": False, "error": "文件不存在"}
+        return False, "", "文件不存在"
+    return True, norm, ""
+
+
+def _enrich_task_artifacts(task: Dict[str, Any]) -> bool:
+    """为每条 assistant 消息提取并挂载本机真实产物（图片缩略图 + 文件卡片）。"""
+    if not isinstance(task, dict) or task.get("kind") != "single":
+        return False
+    proj_path = ""
+    try:
+        st = _load_state()
+        proj = _find_project(st, task.get("projectId") or "")
+        proj_path = str(proj.get("path") or "")
+    except Exception:
+        proj_path = ""
+
+    changed = False
+    msgs = task.get("messages") or []
+    inline_seen = set()
+    last_ast_idx = -1
+    for idx, m in enumerate(msgs):
+        if not isinstance(m, dict) or m.get("role") != "assistant":
+            continue
+        last_ast_idx = idx
+        extracted = extract_artifacts_from_message(m, project_path=proj_path, limit=12)
+        safe_arts: List[Dict[str, Any]] = []
+        for a in extracted:
+            ok_p, norm_p, _ = _validate_artifact_path(a.get("path") or "")
+            if not ok_p:
+                continue
+            item = dict(a)
+            item["path"] = norm_p
+            if item.get("isImage"):
+                item["url"] = "/api/hub/artifact-raw?path=" + urllib.parse.quote(norm_p, safe="")
+            safe_arts.append(item)
+            inline_seen.add(norm_p.lower())
+        if safe_arts != (m.get("artifacts") or []):
+            if safe_arts:
+                m["artifacts"] = safe_arts
+                changed = True
+            elif m.get("artifacts"):
+                m["artifacts"] = []
+                changed = True
+
+    # 将会话级 artifacts（如 Antigravity brain 目录文件）补充挂到最后一条 assistant 消息上
+    if last_ast_idx >= 0 and (task.get("artifacts") or []):
+        tail_msg = msgs[last_ast_idx]
+        cur_list = list(tail_msg.get("artifacts") or [])
+        for a in task.get("artifacts") or []:
+            if not isinstance(a, dict) or not a.get("path"):
+                continue
+            ok_p, norm_p, _ = _validate_artifact_path(a["path"])
+            if not ok_p or norm_p.lower() in inline_seen:
+                continue
+            if len(cur_list) >= 12:
+                break
+            ext = os.path.splitext(norm_p)[1].lower()
+            item = {
+                "name": a.get("name") or os.path.basename(norm_p),
+                "path": norm_p,
+                "kind": a.get("kind") or ext.lstrip(".") or "file",
+                "size": int(a.get("size") or os.path.getsize(norm_p)),
+                "isImage": ext in _IMAGE_EXTS,
+            }
+            if item["isImage"]:
+                item["url"] = "/api/hub/artifact-raw?path=" + urllib.parse.quote(norm_p, safe="")
+            cur_list.append(item)
+            inline_seen.add(norm_p.lower())
+        if cur_list != (tail_msg.get("artifacts") or []):
+            tail_msg["artifacts"] = cur_list
+            changed = True
+    return changed
+
+
+def read_artifact(path: str) -> Dict[str, Any]:
+    ok_p, norm, err = _validate_artifact_path(path)
+    if not ok_p:
+        return {"ok": False, "error": err}
     try:
         sz = os.path.getsize(norm)
         ext = os.path.splitext(norm)[1].lower()
-        uploads_root = os.path.abspath(HUB_UPLOADS_DIR)
         if ext in _IMAGE_EXTS:
-            try:
-                in_uploads = os.path.commonpath([uploads_root, norm]) == uploads_root
-            except ValueError:
-                in_uploads = False
-            url = ""
-            if in_uploads:
-                rel = os.path.relpath(norm, uploads_root).replace("\\", "/")
-                url = f"/api/hub/attachments/{urllib.parse.quote(rel, safe='/')}"
+            url = "/api/hub/artifact-raw?path=" + urllib.parse.quote(norm, safe="")
             return {
                 "ok": True,
                 "isImage": True,
+                "canOpen": True,
                 "name": os.path.basename(norm),
                 "path": norm,
                 "size": sz,
@@ -2083,16 +2247,56 @@ def read_artifact(path: str) -> Dict[str, Any]:
             }
         with open(norm, "rb") as fb:
             head = fb.read(65536)
-        if b"\x00" in head[:2048]:
+        if b"\x00" in head[:2048] or ext in (".xlsx", ".xls", ".docx", ".doc", ".pptx", ".ppt", ".pdf", ".zip", ".7z"):
             return {
                 "ok": True,
                 "isBinary": True,
+                "canOpen": ext in _SAFE_OPEN_EXTS,
                 "name": os.path.basename(norm),
                 "path": norm,
                 "size": sz,
-                "content": f"[二进制文件] {os.path.basename(norm)} ({_fmt_size_kb(sz)})\n路径：{norm}",
+                "content": f"[文件] {os.path.basename(norm)} ({_fmt_size_kb(sz)})\n路径：{norm}\n\n该格式不支持纯文本内联预览，可点击下方「定位文件」或「打开文件」查看。",
             }
         content = head.decode("utf-8", errors="replace")
-        return {"ok": True, "name": os.path.basename(norm), "path": norm, "size": sz, "truncated": sz > 65536, "content": content}
+        return {
+            "ok": True,
+            "canOpen": ext in _SAFE_OPEN_EXTS,
+            "name": os.path.basename(norm),
+            "path": norm,
+            "size": sz,
+            "truncated": sz > 65536,
+            "content": content,
+        }
     except Exception as e:
         return {"ok": False, "error": str(e)}
+
+
+def get_artifact_raw(path: str) -> Dict[str, Any]:
+    ok_p, norm, err = _validate_artifact_path(path)
+    if not ok_p:
+        return {"ok": False, "status": 403, "error": err}
+    ext = os.path.splitext(norm)[1].lower()
+    if ext not in _IMAGE_EXTS:
+        return {"ok": False, "status": 403, "error": "仅允许直接加载图片产物"}
+    mime = mimetypes.guess_type(norm)[0] or "application/octet-stream"
+    return {"ok": True, "path": norm, "mime": mime, "name": os.path.basename(norm)}
+
+
+def open_artifact_local(path: str, reveal: bool = True) -> Dict[str, Any]:
+    ok_p, norm, err = _validate_artifact_path(path)
+    if not ok_p:
+        return {"ok": False, "error": err}
+    if os.name != "nt":
+        return {"ok": False, "error": "仅支持 Windows 本地打开/定位"}
+    try:
+        if reveal:
+            import subprocess as _sp
+            _sp.Popen(["explorer.exe", f"/select,{norm}"])
+            return {"ok": True, "message": f"已在资源管理器定位：{os.path.basename(norm)}"}
+        ext = os.path.splitext(norm)[1].lower()
+        if ext not in _SAFE_OPEN_EXTS:
+            return {"ok": False, "error": f"安全限制：不允许直接启动 {ext or '该类型'} 文件，请使用「定位文件」"}
+        os.startfile(norm)
+        return {"ok": True, "message": f"正在打开：{os.path.basename(norm)}"}
+    except Exception as e:
+        return {"ok": False, "error": f"打开失败：{e}"}

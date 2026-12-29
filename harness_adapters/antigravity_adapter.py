@@ -287,12 +287,45 @@ class AntigravityAdapter(BaseHarnessAdapter):
             "online": api_ok or running,
             "apiConnected": api_ok,
             "bridgeConnected": bridge_ok,
+            "supportsCliLogin": True,
             "connSource": src,
             "lsAddress": addr,
             "statusText": st_text,
             "statusDetail": detail,
             "implemented": True,
         }
+
+    def _build_bridge_modal_state(self) -> Dict[str, Any]:
+        p = self.probe()
+        _, tok, _ = self._get_conn()
+        connected = bool(p.get("apiConnected"))
+        masked = ""
+        if tok:
+            masked = (tok[:4] + "****" + tok[-4:]) if len(tok) > 10 else "***"
+        return {
+            "ok": True,
+            "mode": "bridge_modal",
+            "harness": self.id,
+            "status": "connected" if connected else "disconnected",
+            "connected": connected,
+            "bridgeConnected": bool(p.get("bridgeConnected")),
+            "running": self.is_process_running(),
+            "installed": bool(p.get("installed")),
+            "lsAddress": str(p.get("lsAddress") or ""),
+            "connSource": str(p.get("connSource") or ""),
+            "csrfTokenSet": bool(tok),
+            "csrfTokenMasked": masked,
+            "statusText": str(p.get("statusText") or ""),
+            "statusDetail": str(p.get("statusDetail") or ""),
+            "message": str(p.get("statusDetail") or ""),
+        }
+
+    def launch_cli_login(self) -> Dict[str, Any]:
+        """返回 Antigravity 反重力可视化授权与连接状态弹窗数据（不弹 cmd、不泄露明文 Token）。"""
+        return self._build_bridge_modal_state()
+
+    def get_cli_login_status(self) -> Dict[str, Any]:
+        return self._build_bridge_modal_state()
 
     def list_models_and_modes(self) -> Dict[str, Any]:
         models = [m["id"] for m in ANTIGRAVITY_MODELS]
